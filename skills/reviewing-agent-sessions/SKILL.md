@@ -91,6 +91,7 @@ Pruning obsolete prose is a first-class proposal type for every prose destinatio
 - Verify session candidates by header `cwd`, never by mtime.
 - Extract first, then detect — never run detect on a raw transcript.
 - A repeat friction with an existing `deferred` record is recurrence evidence; cite the prior sessions.
+- Enrichment filters expected errors, deliberate retries, one-off experiments, and necessary repetition (drill-down confirms) — never propose them; keep their evidence ids in the report's filtered-out list.
 - Gate proposals without calibration (firing rate over the transcript's real commands + must-not-fire cases) are rejected on sight.
 - Spotlight's budget is 3 proposals; sweep's is 10. Do not merge the budgets.
 

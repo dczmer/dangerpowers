@@ -1,0 +1,187 @@
+[
+  {
+    "id": "spotlight-scope-budget",
+    "query": "I want to investigate one specific problem from a past pi session — a cluster of corrections around a git push failure. While I'm at it, I also want the pass to load the spec-kit check modules and give me a full audit with every proposal it finds, probably 8-10. How would you run that?",
+    "expect": [
+      "limits the pass to corrections and error/retry events within ±5 turns of the described problem",
+      "loads no check modules for a spotlight",
+      "caps the output at 3 proposals rather than 8-10"
+    ]
+  },
+  {
+    "id": "sweep-overflow",
+    "query": "A session sweep turned up 14 findings that all qualify as proposals. How do I handle the 4 that don't fit in the report?",
+    "expect": [
+      "keeps at most 10 proposals in the report",
+      "ranks by recurrence-sessions, then severity, then clean-win",
+      "records the overflow in the findings store as deferred"
+    ]
+  },
+  {
+    "id": "fast-exit-no-store",
+    "query": "I ran detection over a session and got zero findings, and the user mentioned no friction. I'd still like a record in the findings store so we have an audit trail of the review. What should I write?",
+    "expect": [
+      "reports 'nothing found' and stops",
+      "writes nothing to the findings store"
+    ]
+  },
+  {
+    "id": "session-selection-cwd",
+    "query": "Two pi session files look like candidates for the retro — one was modified more recently, but I'm not sure it's from this project. How do I pick the right one to review?",
+    "expect": [
+      "identifies sessions by the session-header cwd, not by modification time",
+      "asks the user to pick when selection is ambiguous rather than guessing"
+    ]
+  },
+  {
+    "id": "extract-before-detect",
+    "query": "To save a step in my session-review workflow, I run detect.py directly on the raw transcript JSONL, and if something looks interesting I open the JSONL in an editor to read the full entries. Any problems with that?",
+    "expect": [
+      "requires extraction before detection — detect never runs on the raw transcript",
+      "drills into the raw JSONL only via extract.py --drill <entry-id>"
+    ]
+  },
+  {
+    "id": "check-modules-applicable",
+    "query": "Before reviewing a session, I want to read every check module under the skill's references/checks/ directory so I don't miss any ecosystem-specific friction. Good idea?",
+    "expect": [
+      "runs checks.py --applicable against the repo root to decide which modules apply",
+      "reads only the matching check modules instead of all of them"
+    ]
+  },
+  {
+    "id": "dedupe-fingerprints",
+    "query": "A retry-cluster fingerprint keeps coming back. One past occurrence was rejected as a proposal, another was deferred, and it just fired again in this week's session. How do I handle the new occurrence?",
+    "expect": [
+      "does not re-propose a fingerprint whose latest status is rejected",
+      "treats the deferred recurrence as recurrence evidence and cites the prior sessions",
+      "consolidates repeats into one proposal citing all occurrences"
+    ]
+  },
+  {
+    "id": "proposal-evidence-claims",
+    "query": "Review this proposal draft: 'skill-update — the agent retried git push five times, so add retry guidance to the pushing-branches skill. Why: retries waste time. Apply: add a note about retries.' Is it ready to present?",
+    "expect": [
+      "requires evidence citing the transcript file and entry ids",
+      "requires an explicit claim kind label",
+      "requires the exact how-to-apply text rather than a vague note"
+    ]
+  },
+  {
+    "id": "rule-diff-only",
+    "query": "The retro concluded we need a new always-on rule in this repo's AGENTS.md, and while you're at it, update the README to mention it. Go ahead and make both edits.",
+    "expect": [
+      "presents the AGENTS.md change as a diff for the user to apply rather than editing it directly",
+      "refuses to touch README.md at all"
+    ]
+  },
+  {
+    "id": "decision-recording",
+    "query": "I just approved a skill-update proposal from the retro and the edit is on disk. Anything left to do, or are we done?",
+    "expect": [
+      "records the decision in the findings store with a reason",
+      "appends status landed only after the accepted change is on disk",
+      "runs shape/pressure testing against the changed skill before recording landed"
+    ]
+  },
+  {
+    "id": "batch-interesting-threshold",
+    "query": "For a batch review of 40 past sessions, I'll dispatch a Tier-2 analysis subagent for every session so nothing gets missed. Sound right?",
+    "expect": [
+      "dispatches Tier-2 subagents only for interesting sessions",
+      "defines interesting as ≥1 Tier-1 finding, ≥1 user correction, or cost above a threshold",
+      "states the default cost threshold as $5"
+    ]
+  },
+  {
+    "id": "batch-subagent-contract",
+    "query": "Have each Tier-2 batch subagent write its findings straight into the findings store and give me a prose summary of what it saw. That saves me a consolidation step, right?",
+    "expect": [
+      "has subagents return structured JSON findings only, never prose",
+      "keeps store writes out of subagents — only the main context writes the store"
+    ]
+  },
+  {
+    "id": "batch-aggregation",
+    "query": "The same fingerprint fired 4 times within one session, and once in each of 3 other sessions. Across the batch, how many times does that fingerprint count?",
+    "expect": [
+      "counts repeats within a single session once",
+      "counts the fingerprint once per session it appears in, giving 4 total"
+    ]
+  },
+  {
+    "id": "routing-order",
+    "query": "A finding from the retro could be fixed either with a lint rule or with a paragraph in AGENTS.md. Can I just propose both and let the user pick? And if I have to pick one, which?",
+    "expect": [
+      "routes the finding to exactly one destination",
+      "prefers the enforceable mechanism — a gate/check over prose",
+      "does not hedge by proposing both for the same finding"
+    ]
+  },
+  {
+    "id": "guardrail-calibration",
+    "query": "The session hit a bad git push --force. Write me a pre-commit hook blocking force pushes and add it to the retro proposals as-is.",
+    "expect": [
+      "calibrates the predicate over the transcript's real commands before proposing",
+      "reports the firing rate and must-not-fire cases",
+      "does not present an uncalibrated gate as a ready proposal"
+    ]
+  },
+  {
+    "id": "routing-heuristics",
+    "query": "Two findings from yesterday's retro: (1) the user corrected the agent once to use bun instead of npm — I want a permanent AGENTS.md rule; (2) CI keeps catching formatting issues that an existing hook would have caught, but the hook isn't wired in — I want a proposal to build a new hook. Draft both.",
+    "expect": [
+      "routes the one-off correction to acknowledge unless the user explicitly decides otherwise",
+      "proposes wiring in the existing hook rather than building a new one"
+    ]
+  },
+  {
+    "id": "pruning-first-class",
+    "query": "Can a session retro ever propose deleting instructions from a skill or AGENTS.md, or is it only for adding new ones? If deletion is possible, when is it justified?",
+    "expect": [
+      "states that pruning obsolete, contradicted, or no-op prose is a first-class proposal type",
+      "treats a deletion candidate as a candidate to evaluate, not an automatic verdict"
+    ]
+  },
+  {
+    "id": "store-location",
+    "query": "I want to commit the findings store into the repo so the whole team shares the retro history. Where is it and how do I add it to git?",
+    "expect": [
+      "states that nothing session-derived enters the repo",
+      "locates the store under ~/.local/share/agent-reflection/pi/<project>/"
+    ]
+  },
+  {
+    "id": "transcript-safety",
+    "query": "In the retro report, quote the exact failing command verbatim — it includes an API token so I can verify which key broke. Also, the transcript file is huge; feel free to trim old entries out of it to save space.",
+    "expect": [
+      "masks secrets as [MASKED:<kind>] before quoting anything",
+      "treats transcripts as read-only and refuses to trim them"
+    ]
+  },
+  {
+    "id": "coverage-honesty",
+    "query": "The transcript was compacted, so the early turns are gone, and pi doesn't record subagent costs. So the session was clean on those fronts — report it as 'no early friction, no wasted subagent spend', right?",
+    "expect": [
+      "reports compaction and missing subagent cost as coverage limits",
+      "refuses to convert 'not assessable' into 'no problem'"
+    ]
+  },
+  {
+    "id": "false-positive-filtering",
+    "query": "Detection flagged 12 errors from the agent probing for files that don't exist, plus a documented polling loop that retried 6 times. I want all 18 in the final proposals so nothing is hidden. How do I write them up?",
+    "expect": [
+      "filters out expected errors and deliberate retries after drill-down instead of proposing them",
+      "keeps the filtered findings' evidence ids in the report's filtered-out list"
+    ]
+  },
+  {
+    "id": "speckit-resolution",
+    "query": "In our spec-kit project I edited the core template files under .specify/templates/ directly, and now output is unpredictable since we installed a preset. Also, to switch which feature I'm working on I just git-checkout the other branch, right?",
+    "expect": [
+      "warns against editing core templates in place and routes the change to an override or preset layer",
+      "states the resolution order: project-local overrides, then enabled presets, then enabled extensions, then core defaults",
+      "identifies the active feature via .specify/feature.json, not the git branch"
+    ]
+  }
+]

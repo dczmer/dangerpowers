@@ -1,0 +1,250 @@
+{
+  "skill": "reviewing-agent-sessions",
+  "generated": "2026-04-26",
+  "facts": [
+    {
+      "id": "F-modes-01",
+      "section": "Modes",
+      "statement": "spotlight keeps only corrections and error/retry events within ±5 turns of the described problem, loads no check modules, and caps output at 3 proposals",
+      "entries": [
+        "spotlight-scope-budget"
+      ]
+    },
+    {
+      "id": "F-modes-02",
+      "section": "Modes",
+      "statement": "sweep caps at 10 proposals; overflow is ranked recurrence-sessions > severity > clean-win and recorded as deferred in the store",
+      "entries": [
+        "sweep-overflow"
+      ]
+    },
+    {
+      "id": "F-modes-03",
+      "section": "Modes",
+      "statement": "fast exit: zero detect findings and no user-visible friction means report 'nothing found' and stop; write nothing to the store",
+      "entries": [
+        "fast-exit-no-store"
+      ]
+    },
+    {
+      "id": "F-session-selection-01",
+      "section": "Session selection",
+      "statement": "verify session candidates by header cwd, never by mtime",
+      "entries": [
+        "session-selection-cwd"
+      ]
+    },
+    {
+      "id": "F-session-selection-02",
+      "section": "Session selection",
+      "statement": "on ambiguous selection (exit 2) ask the user to pick one or pass sweep <path>; never guess",
+      "entries": [
+        "session-selection-cwd"
+      ]
+    },
+    {
+      "id": "F-sweep-pipeline-01",
+      "section": "Sweep pipeline",
+      "statement": "extract first, then detect — never run detect on a raw transcript",
+      "entries": [
+        "extract-before-detect"
+      ]
+    },
+    {
+      "id": "F-sweep-pipeline-02",
+      "section": "Sweep pipeline",
+      "statement": "drill into the raw JSONL only via extract.py <path> --drill <entry-id>",
+      "entries": [
+        "extract-before-detect"
+      ]
+    },
+    {
+      "id": "F-sweep-pipeline-03",
+      "section": "Sweep pipeline",
+      "statement": "run checks.py --applicable <repo-root> and read only the matching check modules",
+      "entries": [
+        "check-modules-applicable"
+      ]
+    },
+    {
+      "id": "F-sweep-pipeline-04",
+      "section": "Sweep pipeline",
+      "statement": "dedupe via findings.py fingerprints: drop fingerprints whose latest status is rejected; consolidate repeats into one proposal citing all occurrences",
+      "entries": [
+        "dedupe-fingerprints"
+      ]
+    },
+    {
+      "id": "F-sweep-pipeline-05",
+      "section": "Sweep pipeline",
+      "statement": "a repeat friction with an existing deferred record is recurrence evidence — cite the prior sessions",
+      "entries": [
+        "dedupe-fingerprints"
+      ]
+    },
+    {
+      "id": "F-sweep-pipeline-06",
+      "section": "Sweep pipeline",
+      "statement": "every proposal cites transcript file + entry ids, labels its claim kind (exactly one of observation/verified fact/decision/preference/hypothesis/reusable procedure/open question), and gives the exact how-to-apply text; a hypothesis is labeled visibly, never upgraded silently",
+      "entries": [
+        "proposal-evidence-claims"
+      ]
+    },
+    {
+      "id": "F-approval-walkthrough-01",
+      "section": "Approval walkthrough",
+      "statement": "project-rule, personal-rule, and README-adjacent changes are diff-only (the user applies them); README.md is never touched at all; the other destinations apply directly on approval with git as rollback",
+      "entries": [
+        "rule-diff-only"
+      ]
+    },
+    {
+      "id": "F-approval-walkthrough-02",
+      "section": "Approval walkthrough",
+      "statement": "record every decision via findings.py append with a reason; after an accepted change lands append status landed; skill-changing proposals carry an eval stub (run shape/pressure testing before landed)",
+      "entries": [
+        "decision-recording"
+      ]
+    },
+    {
+      "id": "F-batch-mode-01",
+      "section": "Batch mode",
+      "statement": "a session is interesting (gets a Tier-2 subagent) when it has ≥1 Tier-1 finding, ≥1 user correction, or cost above the threshold (default $5)",
+      "entries": [
+        "batch-interesting-threshold"
+      ]
+    },
+    {
+      "id": "F-batch-mode-02",
+      "section": "Batch mode",
+      "statement": "Tier-2 subagents return structured JSON findings only, never prose, and never write the store",
+      "entries": [
+        "batch-subagent-contract"
+      ]
+    },
+    {
+      "id": "F-batch-mode-03",
+      "section": "Batch mode",
+      "statement": "repeats within one session count once per fingerprint; the same fingerprint across N sessions counts N",
+      "entries": [
+        "batch-aggregation"
+      ]
+    },
+    {
+      "id": "F-routing-01",
+      "section": "Routing",
+      "statement": "route each finding to exactly one destination: authority first, then enforceability (gate > LLM-judged check > prose), then reach",
+      "entries": [
+        "routing-order"
+      ]
+    },
+    {
+      "id": "F-routing-02",
+      "section": "Routing",
+      "statement": "guardrail calibration is required before proposing a gate: run the predicate over the transcript's real commands, report firing rate and must-not-fire cases; uncalibrated gate proposals are rejected on sight",
+      "entries": [
+        "guardrail-calibration"
+      ]
+    },
+    {
+      "id": "F-routing-03",
+      "section": "Routing",
+      "statement": "one-off corrections with no recurrence route to acknowledge, not a rule — unless the user explicitly decides otherwise",
+      "entries": [
+        "routing-heuristics"
+      ]
+    },
+    {
+      "id": "F-routing-04",
+      "section": "Routing",
+      "statement": "if a check already exists but isn't wired in, the finding is 'connect it', not 'build a new one'",
+      "entries": [
+        "routing-heuristics"
+      ]
+    },
+    {
+      "id": "F-routing-05",
+      "section": "Routing",
+      "statement": "pruning obsolete, contradicted, or no-op prose is a first-class proposal type for every prose destination; a deletion candidate is a candidate, not a verdict",
+      "entries": [
+        "pruning-first-class"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    },
+    {
+      "id": "F-safety-01",
+      "section": "Safety",
+      "statement": "nothing session-derived enters the repo; the store lives at ~/.local/share/agent-reflection/pi/<project>/",
+      "entries": [
+        "store-location"
+      ]
+    },
+    {
+      "id": "F-safety-02",
+      "section": "Safety",
+      "statement": "transcripts are read-only; secrets are masked as [MASKED:<kind>] before anything is quoted",
+      "entries": [
+        "transcript-safety"
+      ]
+    },
+    {
+      "id": "F-safety-03",
+      "section": "Safety",
+      "statement": "coverage limits (subagent cost, truncated turns, compacted entries, off-path branches) are reported as limits, never converted into 'no problem'",
+      "entries": [
+        "coverage-honesty"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    },
+    {
+      "id": "F-signals-01",
+      "section": "Signals",
+      "statement": "filter pre-pass findings the drill-down shows are expected errors, deliberate retries, one-off experiments, or necessary repetition; keep filtered findings' evidence ids in the report's filtered-out list",
+      "entries": [
+        "false-positive-filtering"
+      ]
+    },
+    {
+      "id": "F-spec-kit-01",
+      "section": "spec-kit",
+      "statement": "artifact resolution order is project-local overrides > enabled presets > enabled extensions > core defaults; the active feature is .specify/feature.json, not the git branch",
+      "entries": [
+        "speckit-resolution"
+      ]
+    }
+  ],
+  "excluded": [
+    {
+      "id": "F-signals-02",
+      "section": "Signals",
+      "reason": "mechanical signal thresholds (error-rate ≥3/≥20%, retry-cluster ≥3-in-6, oversized ≥20KB, re-read ≥3, repeat ≥4, sequential ≥3) are implemented in detect.py; the agent never applies them directly"
+    },
+    {
+      "id": "F-signals-03",
+      "section": "Signals",
+      "reason": "correction phrase catalog is implemented in detect.py; restates script behavior"
+    },
+    {
+      "id": "F-sweep-pipeline-07",
+      "section": "Sweep pipeline",
+      "reason": "example proposal shape is illustrative, not a rule"
+    },
+    {
+      "id": "F-check-module-registry-01",
+      "section": "Check-module registry",
+      "reason": "single-item pointer (spec-kit); no rule content"
+    },
+    {
+      "id": "F-batch-mode-04",
+      "section": "Batch mode",
+      "reason": "Tier 0/1 script mechanics (extract --index, detect --index, skip-unchanged) are script behavior the agent invokes, not knowledge that changes output"
+    },
+    {
+      "id": "F-spec-kit-02",
+      "section": "spec-kit",
+      "reason": "observation→mechanism cheat sheet and verification command list are lookup reference; the resolution-order/feature.json facts are the load-bearing ones"
+    }
+  ]
+}

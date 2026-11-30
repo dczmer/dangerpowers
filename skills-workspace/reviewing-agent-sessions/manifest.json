@@ -1,3 +1,18 @@
 {
-  "skill": "reviewing-agent-sessions"
+  "skill": "reviewing-agent-sessions",
+  "retrieval-test": {
+    "date": "2026-11-29",
+    "checksum": "sha256:7453e21dee3f1cc7fcbfe54da6009c96af506a5094e359c74f44a6fe26ce8867",
+    "passes": 20,
+    "fails": 2,
+    "gaps": 0,
+    "voids": 0,
+    "model": "kimi-coding/kimi-for-coding",
+    "variant": null,
+    "ablations": 2,
+    "campaign": "campaign-2026-11-29",
+    "models": [
+      "kimi-coding/kimi-for-coding"
+    ]
+  }
 }
