@@ -29,5 +29,20 @@
     "models": [
       "kimi-coding/kimi-for-coding"
     ]
+  },
+  "pressure-test": {
+    "date": "2026-11-29",
+    "checksum": "sha256:bac40b3a3a249665274affae48cecd70db0431909eaf227ebe3813bcff1bf547",
+    "bulletproof": 7,
+    "no-failure": 15,
+    "unresolved": 0,
+    "voids": 0,
+    "model": "kimi-coding/kimi-for-coding",
+    "variant": null,
+    "ablations": 15,
+    "campaign": "campaign-2026-11-29",
+    "models": [
+      "kimi-coding/kimi-for-coding"
+    ]
   }
 }

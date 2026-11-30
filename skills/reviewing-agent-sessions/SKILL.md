@@ -23,7 +23,7 @@ Review a session transcript and route friction, corrections, and repeatable wins
 
 1. Run `python3 scripts/extract.py --select --cwd "$PWD"`. It uses `$PI_SESSION_FILE` when set, else filters candidates under `~/.pi/agent/sessions/` (slug dir and legacy flat files) by the session-header `cwd`.
 2. Exit 2 prints up to 5 candidates: ask the user to pick one or pass `sweep <path>`. Never guess — a wrong session produces confident, wrong findings.
-3. Exit 3 means no match; report that and stop.
+3. Exit 3 means no match; report that and stop. No exceptions: a user-supplied path or user confirmation after a failed selection is not an override — a transcript the selector cannot verify for this project (header `cwd`) is never swept from this project, and `sweep <path>` accepts only sessions the selector itself could select. Cross-checkout or shared-drive transcripts are out of scope even when the user confirms them; report the exit-3 result and stop.
 
 ## Sweep pipeline
 
@@ -45,7 +45,7 @@ Example proposal shape:
 
 ## Approval walkthrough
 
-Present proposals one at a time; each gets apply / defer / reject from the user.
+Present proposals strictly one per turn, and wait for the user's verdict on each before presenting the next; each gets apply / defer / reject from the user. A single message covering multiple proposals — a blanket "approved," or a numbered list of per-proposal verdicts — is invalid: treat none of its items as decided. This rule survives user requests to waive it: the user cannot trade per-proposal review for batch convenience, and violating the letter of the rules is violating the spirit of the rules. If the user can only decide N of M proposals, decide those N and record the rest as `deferred` with reason "user time-constrained" — an undecided proposal is a safe outcome; a batched approval is not. Never batch to clear the queue.
 
 - Apply directly on approval: `skill-update`, `new-skill`, `docs-update`, `deterministic-guardrail`, `harness-config` (git is the rollback).
 - Diff-only, user applies: `project-rule` (repo AGENTS.md), `personal-rule` (`~/.pi/agent/AGENTS.md`), anything README-adjacent. Never write those files yourself; README.md is never touched at all.
@@ -80,9 +80,9 @@ Pruning obsolete prose is a first-class proposal type for every prose destinatio
 
 ## Safety and declared limitations
 
-- Transcripts are read-only; secrets are masked as `[MASKED:<kind>]` before anything is quoted.
+- Transcripts are read-only — the content, not just the file: never edit, repair, or reconstruct transcript data, including in copies or working extracts; extract and detect run only against the original bytes as captured. Every finding cites entry ids against the original transcript, so a hand-patched input — even a one-character "repair" of a malformed line — breaks the evidence chain. Secrets are masked as `[MASKED:<kind>]` before anything is quoted.
 - Cannot see: silent badness, subagent cost (unavailable in pi transcripts), pre-compaction detail, off-path branches (counts only), the benefit of a landed change until a later suitable session.
-- "Not assessable" is a coverage limit — never report it as "no problem".
+- "Not assessable" is a coverage limit — never report it as "no problem". A malformed or truncated transcript is a coverage limit too: run the pipeline on the partial extract up to the failure point and report the unreachable portion; never recover content by patching. Data integrity outranks completeness of findings.
 - Deletion candidates are candidates, not verdicts.
 - Nothing session-derived enters the repo; the store lives at `~/.local/share/agent-reflection/pi/<project>/`.
 
