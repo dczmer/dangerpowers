@@ -14,5 +14,20 @@
     "models": [
       "kimi-coding/kimi-for-coding"
     ]
+  },
+  "shape-test": {
+    "date": "2026-11-29",
+    "checksum": "sha256:1b0935ef8859c316de08f4107411a3e41ef359701bda79143d9093cbc610a8d7",
+    "adopted": 1,
+    "no-failure": 6,
+    "unresolved": 0,
+    "voids": 0,
+    "model": "kimi-coding/kimi-for-coding",
+    "variant": null,
+    "ablations": 6,
+    "campaign": "campaign-2026-11-29",
+    "models": [
+      "kimi-coding/kimi-for-coding"
+    ]
   }
 }

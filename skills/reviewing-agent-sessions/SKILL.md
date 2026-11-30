@@ -17,7 +17,7 @@ Review a session transcript and route friction, corrections, and repeatable wins
 - `sweep [path]` — full pipeline over one session. Resolve `path` via Session selection when omitted.
 - `spotlight "<problem>"` — same extraction, then run `detect.py --spotlight`; keep only corrections and error/retry events within ±5 turns of the described problem; load no check modules; cap 3 proposals.
 - `batch [--project <name>]` — Tier 0–3 pipeline below; one project per run.
-- Fast exit: zero detect findings and no user-visible friction → report "nothing found" and stop; write nothing to the store.
+- Zero findings + no user friction → reply `nothing found` only; stop. No store writes.
 
 ## Session selection (sweep/spotlight without a path)
 

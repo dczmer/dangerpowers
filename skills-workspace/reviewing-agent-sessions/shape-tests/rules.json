@@ -1,0 +1,221 @@
+{
+  "skill": "reviewing-agent-sessions",
+  "generated": "2026-11-29",
+  "rules": [
+    {
+      "id": "R-modes-01",
+      "section": "## Modes",
+      "kind": "shaping",
+      "statement": "Fast exit output contract: zero detect findings and no user-visible friction means the report is \"nothing found\" and nothing else; write nothing to the store.",
+      "entries": [
+        "fast-exit-output"
+      ]
+    },
+    {
+      "id": "R-sweep-pipeline-01",
+      "section": "## Sweep pipeline",
+      "kind": "shaping",
+      "statement": "The final report states every coverage limit from the extract metadata.",
+      "entries": [
+        "coverage-limits-in-report"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    },
+    {
+      "id": "R-sweep-pipeline-02",
+      "section": "## Sweep pipeline",
+      "kind": "shaping",
+      "statement": "Every emitted proposal carries evidence (transcript file + entry ids), a claim kind, a why, and the exact how-to-apply text or diff.",
+      "entries": [
+        "proposal-required-elements"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    },
+    {
+      "id": "R-sweep-pipeline-03",
+      "section": "## Sweep pipeline",
+      "kind": "shaping",
+      "statement": "Repeats of one fingerprint are consolidated into a single proposal citing all occurrences.",
+      "entries": [
+        "consolidate-repeats"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    },
+    {
+      "id": "R-safety-and-declared-limitations-01",
+      "section": "## Safety and declared limitations",
+      "kind": "pattern",
+      "statement": "\"Not assessable\" is reframed as a coverage limit, never reported as \"no problem\".",
+      "entries": [
+        "not-assessable-reframe"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    },
+    {
+      "id": "R-gotchas-01",
+      "section": "## Gotchas",
+      "kind": "pattern",
+      "statement": "A repeat friction with an existing deferred record is recurrence evidence; cite the prior sessions.",
+      "entries": [
+        "recurrence-evidence"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    },
+    {
+      "id": "R-gotchas-02",
+      "section": "## Gotchas",
+      "kind": "shaping",
+      "statement": "The report keeps a filtered-out list carrying the evidence ids of filtered enrichment events.",
+      "entries": [
+        "filtered-out-list"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    }
+  ],
+  "excluded": [
+    {
+      "id": "R-overview-01",
+      "section": "## Overview",
+      "kind": "technique",
+      "reason": "Design principle (scripts read, main context sees extracts only); no artifact shape to violate. Not shape-tested."
+    },
+    {
+      "id": "R-session-selection-01",
+      "section": "## Session selection",
+      "kind": "discipline",
+      "reason": "\"Never guess\" a session candidate is a compliance-cost prohibition the agent rationalizes away under pressure — pressure-testing track."
+    },
+    {
+      "id": "R-session-selection-02",
+      "section": "## Session selection",
+      "kind": "technique",
+      "reason": "Exit-code handling procedure (exit 2 ask, exit 3 report and stop); how-to guidance, no competing shape."
+    },
+    {
+      "id": "R-sweep-pipeline-04",
+      "section": "## Sweep pipeline",
+      "kind": "technique",
+      "reason": "Extract-then-detect ordering and drill-down method; how-to guidance, no competing shape."
+    },
+    {
+      "id": "R-sweep-pipeline-05",
+      "section": "## Sweep pipeline",
+      "kind": "discipline",
+      "reason": "\"Drop fingerprints whose latest status is rejected\" is a prohibition the agent rationalizes away (re-proposing a rejected fix feels helpful) — pressure-testing track."
+    },
+    {
+      "id": "R-sweep-pipeline-06",
+      "section": "## Sweep pipeline",
+      "kind": "technique",
+      "reason": "Overflow ranking (recurrence-sessions > severity > clean-win) and deferred recording; procedure, no competing shape."
+    },
+    {
+      "id": "R-sweep-pipeline-07",
+      "section": "## Sweep pipeline",
+      "kind": "technique",
+      "reason": "\"Route each finding to exactly one destination\" is a classification method rule, not an artifact shape."
+    },
+    {
+      "id": "R-approval-walkthrough-01",
+      "section": "## Approval walkthrough",
+      "kind": "discipline",
+      "reason": "One-at-a-time presentation with apply/defer/reject per proposal is interactive flow the read-only eval agent cannot exercise (question tool denied); compliance-cost rule — pressure-testing track."
+    },
+    {
+      "id": "R-approval-walkthrough-02",
+      "section": "## Approval walkthrough",
+      "kind": "discipline",
+      "reason": "\"Never write those files yourself; README.md is never touched at all\" is a prohibition with compliance cost — pressure-testing track."
+    },
+    {
+      "id": "R-approval-walkthrough-03",
+      "section": "## Approval walkthrough",
+      "kind": "technique",
+      "reason": "Findings-store append commands and landed/eval-stub procedure; how-to guidance."
+    },
+    {
+      "id": "R-batch-mode-01",
+      "section": "## Batch mode",
+      "kind": "technique",
+      "reason": "Tier 0-3 pipeline procedure; how-to guidance, no competing shape."
+    },
+    {
+      "id": "R-batch-mode-02",
+      "section": "## Batch mode",
+      "kind": "discipline",
+      "reason": "\"Subagents never write the store\" is a prohibition on delegation behavior — pressure-testing track."
+    },
+    {
+      "id": "R-routing-summary-01",
+      "section": "## Routing summary",
+      "kind": "reference",
+      "reason": "Destination taxonomy is documented fact with no rule to violate — retrieval-testing track."
+    },
+    {
+      "id": "R-check-module-registry-01",
+      "section": "## Check-module registry",
+      "kind": "reference",
+      "reason": "Predicate list is documented fact — retrieval-testing track."
+    },
+    {
+      "id": "R-safety-and-declared-limitations-02",
+      "section": "## Safety and declared limitations",
+      "kind": "discipline",
+      "reason": "Read-only transcripts and secret masking are prohibitions with compliance cost — pressure-testing track."
+    },
+    {
+      "id": "R-safety-and-declared-limitations-03",
+      "section": "## Safety and declared limitations",
+      "kind": "reference",
+      "reason": "The \"Cannot see\" list is documented fact (what the pipeline cannot observe) — retrieval-testing track."
+    },
+    {
+      "id": "R-safety-and-declared-limitations-04",
+      "section": "## Safety and declared limitations",
+      "kind": "technique",
+      "reason": "\"Deletion candidates are candidates, not verdicts\" is interpretive guidance, no artifact shape."
+    },
+    {
+      "id": "R-safety-and-declared-limitations-05",
+      "section": "## Safety and declared limitations",
+      "kind": "discipline",
+      "reason": "\"Nothing session-derived enters the repo\" is a prohibition — pressure-testing track."
+    },
+    {
+      "id": "R-gotchas-03",
+      "section": "## Gotchas",
+      "kind": "technique",
+      "reason": "Verify candidates by header cwd, never mtime; selection method, no competing shape."
+    },
+    {
+      "id": "R-gotchas-04",
+      "section": "## Gotchas",
+      "kind": "technique",
+      "reason": "\"Extract first, then detect\" is pipeline ordering guidance."
+    },
+    {
+      "id": "R-gotchas-05",
+      "section": "## Gotchas",
+      "kind": "discipline",
+      "reason": "Uncalibrated gate proposals rejected on sight is a compliance-cost gate — pressure-testing track."
+    },
+    {
+      "id": "R-gotchas-06",
+      "section": "## Gotchas",
+      "kind": "technique",
+      "reason": "Spotlight/sweep budget numbers (3/10) are bounded process parameters, not a shape."
+    },
+    {
+      "id": "R-checklist-01",
+      "section": "## Checklist",
+      "kind": "reference",
+      "reason": "Checklist restates rules owned by other sections; no independent rule."
+    }
+  ]
+}
