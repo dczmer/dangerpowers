@@ -1,6 +1,9 @@
 ---
 name: reviewing-agent-sessions
 description: Use when asked to run a session retro, sweep or spotlight a coding-agent session transcript for friction, batch-review past pi sessions, or turn corrections, retry loops, and wasted tool calls into improvements to skills, AGENTS.md rules, guardrails, config, or docs. Covers transcript extraction, mechanical signal detection, evidence-cited proposals, and the approve/defer/reject walkthrough.
+disable-model-invocation: true
+metadata.opencode/slash: true
+metadata.opencode/autoinvoke: false
 ---
 
 # Reviewing Agent Sessions
