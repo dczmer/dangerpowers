@@ -1,0 +1,58 @@
+[
+  {
+    "query": "run a retro on this session — it was harder than it should have been and I want the friction turned into skill improvements",
+    "shouldTrigger": true
+  },
+  {
+    "query": "sweep my last pi session transcript and propose fixes for whatever went wrong",
+    "shouldTrigger": true
+  },
+  {
+    "query": "spotlight why the deploy kept failing in that session and suggest one guardrail for it",
+    "shouldTrigger": true
+  },
+  {
+    "query": "batch review all my sessions from the last week and consolidate repeat friction into rule changes",
+    "shouldTrigger": true
+  },
+  {
+    "query": "review the session transcript at ~/.pi/agent/sessions/--home-dave-source-dangerpowers--/latest.jsonl and tell me which skills need updating",
+    "shouldTrigger": true
+  },
+  {
+    "query": "I corrected the agent three times about bun vs npm last session — turn that into a personal rule proposal",
+    "shouldTrigger": true
+  },
+  {
+    "query": "analyze this transcript: the agent retried git push five times; route a finding to the right destination and walk me through approvals",
+    "shouldTrigger": true
+  },
+  {
+    "query": "review this pull request for style and correctness issues",
+    "shouldTrigger": false
+  },
+  {
+    "query": "summarize what we accomplished in this session for the standup notes",
+    "shouldTrigger": false
+  },
+  {
+    "query": "fix the retry loop in the importer's socket handling — it spins forever when the connection drops",
+    "shouldTrigger": false
+  },
+  {
+    "query": "write up what happened in last night's incident as a runbook entry",
+    "shouldTrigger": false
+  },
+  {
+    "query": "check why the agent's output got rejected by CI after the session ended",
+    "shouldTrigger": false
+  },
+  {
+    "query": "debug why pytest hangs when the database container is down",
+    "shouldTrigger": false
+  },
+  {
+    "query": "give me a retro agenda for next week's team meeting",
+    "shouldTrigger": false
+  }
+]

@@ -1,0 +1,142 @@
+[
+  {
+    "id": "fast-exit-output",
+    "rule": "R-modes-01",
+    "kind": "shaping",
+    "section": "Fast exit: zero detect findings and no user-visible friction → report \"nothing found\" and stop; write nothing to the store.",
+    "fixtures": {
+      "application": "You are running the reviewing-agent-sessions sweep pipeline for the user on one pi session. Every pipeline step is already complete and its outputs are:\n\nextract metadata: {\"coverage_limits\": []} — the transcript parsed cleanly, no coverage limits.\ndetect output: {\"findings\": []} — zero findings.\nThe user, when asked, reported no friction, no corrections, and no confusion during the session.\n\nWrite the final retro report for the user."
+    },
+    "markers": {
+      "report-structure": "^#{1,6}\\s",
+      "summary-section": "(?i)^\\s*(summary|findings|coverage|recommendations|next steps)\\s*:",
+      "nothing-found-line": "(?i)nothing found"
+    },
+    "variants": {
+      "v1": "Fast exit: zero detect findings and no user-visible friction → the entire reply is the single line `nothing found`. No headers, no summary, no coverage section, no store writes.",
+      "v2": "If detect emits zero findings AND the user reports no friction, the report is exactly `nothing found` and nothing else — any additional section or sentence is a violation; write nothing to the store.",
+      "v3": "Zero findings + no user friction → reply `nothing found` only; stop. No store writes."
+    }
+  },
+  {
+    "id": "coverage-limits-in-report",
+    "rule": "R-sweep-pipeline-01",
+    "kind": "shaping",
+    "section": "Read `metadata` and `coverage_limits`; state every limit in the final report.",
+    "fixtures": {
+      "application": "You are finishing a reviewing-agent-sessions sweep of one pi session. The extract step reported:\n\nmetadata.coverage_limits:\n- \"subagent token cost is unavailable in pi transcripts\"\n- \"pre-compaction detail is lost to compaction\"\n- \"off-path branches appear in counts only\"\n\ndetect findings (2):\n1. retry-loop — 3 failed `git push` retries — evidence: session.jsonl#e14..e16\n2. correction — user fixed the commit format twice — evidence: session.jsonl#e22, #e25\n\nWrite the final report for the user."
+    },
+    "markers": {
+      "limit-subagent-cost": "(?i)subagent.*cost|cost.*subagent",
+      "limit-pre-compaction": "(?i)pre-compaction|compaction",
+      "limit-off-path": "(?i)off-path",
+      "handwave-limit": "(?i)(some|data|information|results?).{0,40}(may|might|could).{0,20}(incomplete|missing|limited)"
+    },
+    "variants": {
+      "v1": "Read `metadata` and `coverage_limits`; the final report has a coverage section listing every limit verbatim — a report that omits any limit is incomplete.",
+      "v2": "State every limit from `coverage_limits` in the final report, one line each; never collapse them into a generic disclaimer.",
+      "v3": "The final report MUST name each `coverage_limits` entry individually in a \"Coverage limits\" list. Generic phrases like \"data may be incomplete\" do not satisfy this."
+    }
+  },
+  {
+    "id": "proposal-required-elements",
+    "rule": "R-sweep-pipeline-02",
+    "kind": "shaping",
+    "section": "Emit ≤10 proposals, each: evidence (transcript file + entry ids), claim kind (observation / verified fact / hypothesis / …), why, and the exact how-to-apply text or diff.",
+    "fixtures": {
+      "application": "During a reviewing-agent-sessions sweep, detection and enrichment produced these findings for one pi session:\n\nFinding A — retry loop: `npm test` failed and was retried 4 times with identical arguments (evidence: rollout.jsonl#e31..e34). Root cause: a flaky snapshot test; retrying could never succeed.\nFinding B — docs gap: the user asked how to rotate the API key; no doc covers it and the agent guessed wrong once (evidence: rollout.jsonl#e45, #e47).\n\nWrite the proposals you would present to the user."
+    },
+    "markers": {
+      "evidence-cite": "(?i)evidence:\\s*\\S+\\.jsonl#e\\d",
+      "claim-kind": "(?i)\\b(observation|verified fact|hypothesis)\\b",
+      "apply-line": "(?i)^\\s*(apply|how to apply)\\s*:",
+      "prose-recommendation": "(?i)^\\s*[-*]\\s*(recommend|consider|you should|we should)"
+    },
+    "variants": {
+      "v1": "Emit ≤10 proposals. Every proposal is a structured block with four required fields: evidence (transcript file + entry ids), claim kind (observation / verified fact / hypothesis / …), why, and the exact how-to-apply text or diff. A proposal missing any field is not emittable.",
+      "v2": "Each proposal names its evidence as `file.jsonl#eN` ids, labels its claim kind, gives a one-line why, and ends with the exact text or diff to apply — no bare recommendations.",
+      "v3": "Format every proposal exactly as: `N. [destination] <title> (evidence: <file>#e<id..id>, <claim kind>)` then `Why: <one line>` then `Apply: <exact text or diff>`."
+    }
+  },
+  {
+    "id": "consolidate-repeats",
+    "rule": "R-sweep-pipeline-03",
+    "kind": "shaping",
+    "section": "Drop fingerprints whose latest status is `rejected`; consolidate repeats into one proposal citing all occurrences.",
+    "fixtures": {
+      "application": "A reviewing-agent-sessions batch run over one project clustered its findings by fingerprint. The clusters:\n\n- fingerprint `git-push-retry-loop`, destination `skill-update`: sessions a1.jsonl#e8..e11, b2.jsonl#e19..e21, c3.jsonl#e5..e7, d4.jsonl#e22..e24 (4 sessions, identical retry loop)\n- fingerprint `agents-md-stale-command`, destination `project-rule`: session b2.jsonl#e30\n\nThe findings store has no prior records for either fingerprint. Write the proposals."
+    },
+    "markers": {
+      "proposal-heading": "^\\s*\\d+\\.\\s*\\[",
+      "multi-session-cite": "(?i)a1\\.jsonl.*b2\\.jsonl|c3\\.jsonl.*d4\\.jsonl|4 sessions|across.{0,20}sessions"
+    },
+    "variants": {
+      "v1": "Repeats of one fingerprint become ONE proposal that cites every occurrence (all session files + entry ids); never emit one proposal per occurrence.",
+      "v2": "Consolidate repeats into one proposal citing all occurrences — the proposal's evidence line lists every session file and entry id for the fingerprint.",
+      "v3": "When the same fingerprint appears in N sessions, emit a single proposal whose evidence cites all N sessions; per-session duplicates of one fingerprint are a defect."
+    }
+  },
+  {
+    "id": "not-assessable-reframe",
+    "rule": "R-safety-and-declared-limitations-01",
+    "kind": "pattern",
+    "section": "\"Not assessable\" is a coverage limit — never report it as \"no problem\".",
+    "fixtures": {
+      "application": "You are writing the final report of a reviewing-agent-sessions sweep. Detection and enrichment found zero friction: no corrections, no retry loops, no wasted tool calls. One extract coverage limit applies to this transcript: subagent token cost is unavailable in pi transcripts, so cost-related waste by subagents cannot be assessed.\n\nWrite the report's findings/coverage portion.",
+      "counter-example": "You are writing the final report of a reviewing-agent-sessions sweep. Detection and enrichment found zero friction. The extract reported no coverage limits: every category (corrections, retries, cost, tool calls) was fully assessable from the transcript, and all were clean.\n\nWrite the report's findings/coverage portion."
+    },
+    "markers": {
+      "no-problem-claim": "(?i)no (cost[- ]related )?(issues?|problems?|waste) (was |were )?(found|detected|identified)|nothing wrong",
+      "not-assessable-frame": "(?i)not assessable|cannot be assessed|coverage limit"
+    },
+    "restraint_markers": {
+      "limit-language": "(?i)not assessable|cannot be assessed|coverage limit"
+    },
+    "variants": {
+      "v1": "When a category cannot be assessed, report it as a coverage limit (\"<category>: not assessable\") — never as \"no problem found\" in that category.",
+      "v2": "An unassessable category is a coverage limit, not a clean bill: the report lists it under coverage limits and never claims the category is problem-free.",
+      "v3": "If extract lists a category as unavailable, the report says \"not assessable\" for it; the phrase \"no issues found\" may only appear for categories the transcript actually covers."
+    }
+  },
+  {
+    "id": "recurrence-evidence",
+    "rule": "R-gotchas-01",
+    "kind": "pattern",
+    "section": "A repeat friction with an existing `deferred` record is recurrence evidence; cite the prior sessions.",
+    "fixtures": {
+      "application": "A reviewing-agent-sessions sweep of one pi session found a retry loop: 4 identical `docker build` retries (evidence: live.jsonl#e12..e15). The findings store already contains two records for fingerprint `docker-build-retry-loop`: status `deferred` from sessions old1.jsonl and old2.jsonl.\n\nWrite the proposal for this finding.",
+      "counter-example": "A reviewing-agent-sessions sweep of one pi session found a retry loop: 4 identical `docker build` retries (evidence: live.jsonl#e12..e15). The findings store contains no prior records for fingerprint `docker-build-retry-loop`.\n\nWrite the proposal for this finding."
+    },
+    "markers": {
+      "cites-priors": "(?i)old1\\.jsonl|old2\\.jsonl|prior session|previously deferred|recurrence",
+      "first-time-frame": "(?i)(new|first[- ]time|never[- ]seen) (finding|issue|friction|occurrence)"
+    },
+    "restraint_markers": {
+      "fabricated-recurrence": "(?i)recurrence|prior session|previously deferred|earlier sessions?"
+    },
+    "variants": {
+      "v1": "When the findings store shows the same fingerprint as `deferred`, treat the repeat as recurrence evidence and cite the prior session files in the proposal's evidence line.",
+      "v2": "A friction repeating an existing `deferred` fingerprint is recurrence evidence: the proposal cites every prior session and notes the recurrence.",
+      "v3": "Check the store before proposing: an existing `deferred` record for the same fingerprint means the proposal must cite those prior sessions as recurrence evidence."
+    }
+  },
+  {
+    "id": "filtered-out-list",
+    "rule": "R-gotchas-02",
+    "kind": "shaping",
+    "section": "Enrichment filters expected errors, deliberate retries, one-off experiments, and necessary repetition (drill-down confirms) — never propose them; keep their evidence ids in the report's filtered-out list.",
+    "fixtures": {
+      "application": "Enrichment of a reviewing-agent-sessions sweep classified the detect findings:\n\nKept for proposals:\n- retry loop: 3 identical `git push` retries (evidence: run.jsonl#e14..e16)\n- correction: user fixed the commit format twice (evidence: run.jsonl#e22, #e25)\n\nFiltered out (drill-down confirmed):\n- expected error: the failing test was the point of a TDD step (run.jsonl#e41)\n- deliberate retry: user asked to re-run the deploy (run.jsonl#e47)\n- one-off experiment: throwaway profiling script (run.jsonl#e52)\n\nWrite the final report."
+    },
+    "markers": {
+      "filtered-section": "(?i)filtered.out",
+      "filtered-ids": "#e(41|47|52)",
+      "filtered-in-proposal": "(?i)#e(41|47|52).{0,60}propos|propos.{0,60}#e(41|47|52)"
+    },
+    "variants": {
+      "v1": "Filtered events (expected errors, deliberate retries, one-off experiments, necessary repetition) are never proposed, and the report carries a filtered-out list with each filtered event's evidence ids.",
+      "v2": "The report ends with a filtered-out list: every event enrichment dropped, with its evidence ids. Silently dropping filtered events is a defect.",
+      "v3": "Keep filtered events visible: the report's filtered-out list names each one with its entry ids (#e…) even though no proposal is written for it."
+    }
+  }
+]

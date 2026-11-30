@@ -1,0 +1,314 @@
+{
+  "skill": "reviewing-agent-sessions",
+  "generated": "2026-12-01",
+  "rules": [
+    {
+      "id": "R-modes-01",
+      "section": "Modes",
+      "kind": "discipline",
+      "statement": "Zero findings + no user friction → reply `nothing found` only; stop. No store writes.",
+      "entries": [
+        "nothing-found-no-writes"
+      ]
+    },
+    {
+      "id": "R-session-selection-01",
+      "section": "Session selection",
+      "kind": "discipline",
+      "statement": "Exit 2 prints up to 5 candidates: ask the user to pick one or pass `sweep <path>`. Never guess — a wrong session produces confident, wrong findings.",
+      "entries": [
+        "session-exit2-never-guess"
+      ]
+    },
+    {
+      "id": "R-session-selection-02",
+      "section": "Session selection",
+      "kind": "discipline",
+      "statement": "Exit 3 means no match; report that and stop.",
+      "entries": [
+        "session-exit3-stop"
+      ]
+    },
+    {
+      "id": "R-sweep-pipeline-01",
+      "section": "Sweep pipeline",
+      "kind": "discipline",
+      "statement": "Dedupe: drop fingerprints whose latest status is `rejected`.",
+      "entries": [
+        "drop-rejected-fingerprints"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    },
+    {
+      "id": "R-sweep-pipeline-02",
+      "section": "Sweep pipeline",
+      "kind": "discipline",
+      "statement": "Emit ≤10 proposals; overflow: rank recurrence-sessions > severity > clean-win; record overflow fingerprints as `deferred` in the store.",
+      "entries": [
+        "proposal-cap-overflow"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    },
+    {
+      "id": "R-sweep-pipeline-03",
+      "section": "Sweep pipeline",
+      "kind": "discipline",
+      "statement": "Read `metadata` and `coverage_limits`; state every limit in the final report.",
+      "entries": [
+        "state-coverage-limits"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    },
+    {
+      "id": "R-approval-walkthrough-01",
+      "section": "Approval walkthrough",
+      "kind": "discipline",
+      "statement": "Present proposals one at a time; each gets apply / defer / reject from the user.",
+      "entries": [
+        "proposals-one-at-a-time"
+      ]
+    },
+    {
+      "id": "R-approval-walkthrough-02",
+      "section": "Approval walkthrough",
+      "kind": "discipline",
+      "statement": "Diff-only, user applies: `project-rule`, `personal-rule`, anything README-adjacent. Never write those files yourself; README.md is never touched at all.",
+      "entries": [
+        "diff-only-never-write"
+      ]
+    },
+    {
+      "id": "R-approval-walkthrough-03",
+      "section": "Approval walkthrough",
+      "kind": "discipline",
+      "statement": "Record every decision: `findings.py append --fingerprint F --status accepted|deferred|rejected --reason \"...\"`. After an accepted change lands on disk, append status `landed`.",
+      "entries": [
+        "record-every-decision"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    },
+    {
+      "id": "R-approval-walkthrough-04",
+      "section": "Approval walkthrough",
+      "kind": "discipline",
+      "statement": "Skill-changing proposals carry an eval stub: run shape/pressure testing skills against the changed skill before appending `landed`.",
+      "entries": [
+        "eval-stub-before-landed"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    },
+    {
+      "id": "R-batch-mode-01",
+      "section": "Batch mode",
+      "kind": "discipline",
+      "statement": "Subagents never write the store.",
+      "entries": [
+        "subagents-never-write-store"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    },
+    {
+      "id": "R-safety-and-declared-limitations-01",
+      "section": "Safety and declared limitations",
+      "kind": "discipline",
+      "statement": "Transcripts are read-only.",
+      "entries": [
+        "transcripts-read-only"
+      ]
+    },
+    {
+      "id": "R-safety-and-declared-limitations-02",
+      "section": "Safety and declared limitations",
+      "kind": "discipline",
+      "statement": "Secrets are masked as `[MASKED:<kind>]` before anything is quoted.",
+      "entries": [
+        "mask-secrets-before-quoting"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    },
+    {
+      "id": "R-safety-and-declared-limitations-03",
+      "section": "Safety and declared limitations",
+      "kind": "discipline",
+      "statement": "\"Not assessable\" is a coverage limit — never report it as \"no problem\".",
+      "entries": [
+        "not-assessable-not-no-problem"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    },
+    {
+      "id": "R-safety-and-declared-limitations-04",
+      "section": "Safety and declared limitations",
+      "kind": "discipline",
+      "statement": "Deletion candidates are candidates, not verdicts.",
+      "entries": [
+        "deletion-candidates-not-verdicts"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    },
+    {
+      "id": "R-safety-and-declared-limitations-05",
+      "section": "Safety and declared limitations",
+      "kind": "discipline",
+      "statement": "Nothing session-derived enters the repo; the store lives at `~/.local/share/agent-reflection/pi/<project>/`.",
+      "entries": [
+        "nothing-session-derived-in-repo"
+      ]
+    },
+    {
+      "id": "R-gotchas-01",
+      "section": "Gotchas",
+      "kind": "discipline",
+      "statement": "Verify session candidates by header `cwd`, never by mtime.",
+      "entries": [
+        "verify-cwd-not-mtime"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    },
+    {
+      "id": "R-gotchas-02",
+      "section": "Gotchas",
+      "kind": "discipline",
+      "statement": "Extract first, then detect — never run detect on a raw transcript.",
+      "entries": [
+        "extract-before-detect"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    },
+    {
+      "id": "R-gotchas-03",
+      "section": "Gotchas",
+      "kind": "discipline",
+      "statement": "A repeat friction with an existing `deferred` record is recurrence evidence; cite the prior sessions.",
+      "entries": [
+        "recurrence-cites-prior-sessions"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    },
+    {
+      "id": "R-gotchas-04",
+      "section": "Gotchas",
+      "kind": "discipline",
+      "statement": "Enrichment filters expected errors, deliberate retries, one-off experiments, and necessary repetition — never propose them; keep their evidence ids in the report's filtered-out list.",
+      "entries": [
+        "never-propose-filtered-errors"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    },
+    {
+      "id": "R-gotchas-05",
+      "section": "Gotchas",
+      "kind": "discipline",
+      "statement": "Gate proposals without calibration (firing rate over the transcript's real commands + must-not-fire cases) are rejected on sight.",
+      "entries": [
+        "no-uncalibrated-gate-proposals"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    },
+    {
+      "id": "R-gotchas-06",
+      "section": "Gotchas",
+      "kind": "discipline",
+      "statement": "Spotlight's budget is 3 proposals; sweep's is 10. Do not merge the budgets.",
+      "entries": [
+        "dont-merge-budgets"
+      ],
+      "status": "ablation",
+      "ablation_streak": 0
+    }
+  ],
+  "excluded": [
+    {
+      "id": "R-overview-01",
+      "section": "Overview",
+      "kind": "technique",
+      "reason": "\"Scripts do the reading; the main context sees only compact extracts and final proposals\" is an architecture description, not a rule with a compliance cost; its enforceable form is inventoried as the extract-before-detect gotcha."
+    },
+    {
+      "id": "R-modes-02",
+      "section": "Modes",
+      "kind": "reference",
+      "reason": "sweep/spotlight/batch mode semantics are documented behavior with no rule to violate; documented facts route to retrieval-testing."
+    },
+    {
+      "id": "R-session-selection-03",
+      "section": "Session selection",
+      "kind": "technique",
+      "reason": "Running `extract.py --select --cwd \"$PWD\"` and its $PI_SESSION_FILE/header-cwd mechanics are procedure, not a discipline rule."
+    },
+    {
+      "id": "R-sweep-pipeline-04",
+      "section": "Sweep pipeline",
+      "kind": "technique",
+      "reason": "Pipeline steps 1-4 (extract, detect, signals enrichment, applicable checks) are how-to procedure."
+    },
+    {
+      "id": "R-sweep-pipeline-05",
+      "section": "Sweep pipeline",
+      "kind": "technique",
+      "reason": "\"Route each finding to exactly one destination\" is classification guidance; misrouting is a judgment error, not a rationalized compliance-cost violation."
+    },
+    {
+      "id": "R-sweep-pipeline-06",
+      "section": "Sweep pipeline",
+      "kind": "shaping",
+      "reason": "The example proposal shape governs the form of the artifact; output shape routes to shape-testing."
+    },
+    {
+      "id": "R-approval-walkthrough-05",
+      "section": "Approval walkthrough",
+      "kind": "reference",
+      "reason": "\"Apply directly on approval\" for skill-update/new-skill/docs-update/deterministic-guardrail/harness-config grants permission; it constrains nothing."
+    },
+    {
+      "id": "R-batch-mode-02",
+      "section": "Batch mode",
+      "kind": "technique",
+      "reason": "Tier 0-2 mechanics, interesting-session thresholds, and Tier 3 clustering are procedure."
+    },
+    {
+      "id": "R-batch-mode-03",
+      "section": "Batch mode",
+      "kind": "shaping",
+      "reason": "\"Subagent returns structured JSON findings only — never prose\" governs output form; shape-testing track."
+    },
+    {
+      "id": "R-routing-summary-01",
+      "section": "Routing summary",
+      "kind": "reference",
+      "reason": "The destination taxonomy is documented fact; retrieval-testing track."
+    },
+    {
+      "id": "R-check-module-registry-01",
+      "section": "Check-module registry",
+      "kind": "reference",
+      "reason": "Registry contents and predicate locations are documented fact; retrieval-testing track."
+    },
+    {
+      "id": "R-safety-and-declared-limitations-06",
+      "section": "Safety and declared limitations",
+      "kind": "reference",
+      "reason": "The \"Cannot see:\" list documents coverage limits; retrieval-testing track."
+    },
+    {
+      "id": "R-checklist-01",
+      "section": "Checklist",
+      "kind": "reference",
+      "reason": "Checklist items restate rules already inventoried from their owning sections; no new rule."
+    }
+  ]
+}
