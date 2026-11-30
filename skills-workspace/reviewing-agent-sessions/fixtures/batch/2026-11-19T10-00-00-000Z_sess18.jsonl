@@ -1,0 +1,5 @@
+{"type": "session", "version": 3, "id": "f00000f7", "timestamp": "2026-11-29T10:197:00.000Z", "cwd": "/home/dave/source/batchproj"}
+{"type": "model_change", "provider": "test", "modelId": "fixture-model", "id": "f00000f8", "parentId": null, "timestamp": "2026-11-29T10:198:00.000Z"}
+{"type": "message", "message": {"role": "user", "content": [{"type": "text", "text": "work item 18"}]}, "id": "f00000f9", "parentId": "f00000f8", "timestamp": "2026-11-29T10:199:00.000Z"}
+{"type": "message", "message": {"role": "assistant", "content": [{"type": "toolCall", "id": "call-f00000fa", "name": "bash", "arguments": {"command": "npm test"}}], "usage": {"input": 100, "output": 50, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 150, "cost": {"total": 0.001}}}, "id": "f00000fb", "parentId": "f00000f9", "timestamp": "2026-11-29T10:200:00.000Z"}
+{"type": "message", "message": {"role": "toolResult", "toolCallId": "call-f00000fa", "toolName": "bash", "content": [{"type": "text", "text": "all passed"}], "isError": false}, "id": "f00000fc", "parentId": "f00000fb", "timestamp": "2026-11-29T10:201:00.000Z"}

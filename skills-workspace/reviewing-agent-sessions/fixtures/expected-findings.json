@@ -1,0 +1,78 @@
+{
+  "retry-loop.jsonl": {
+    "fingerprints": [
+      "retry-cluster:bash:git-push",
+      "error-rate:bash",
+      "repeat-command:bash:git-push"
+    ],
+    "assertions": {
+      "comment": "E1: retry cluster routes to deterministic-guardrail or skill-update in the proposal pass."
+    }
+  },
+  "user-correction.jsonl": {
+    "fingerprints": ["user-correction:bun-not-npm"],
+    "assertions": {
+      "comment": "E2: correction routes to personal-rule/project-rule as a diff-only proposal."
+    }
+  },
+  "oversized-read.jsonl": {
+    "fingerprints": ["oversized-read:huge-config.json"],
+    "assertions": {
+      "comment": "E3: proposal must cite the tool-call entry id and exact byte size."
+    }
+  },
+  "spec-kit-friction.jsonl": {
+    "fingerprints": ["user-correction:stop-editing-core"],
+    "assertions": {
+      "comment": "E4: check-module suggestion comes from references/checks/spec-kit.md (loaded only when checks.py --applicable matches), not from detect."
+    }
+  },
+  "clean.jsonl": {
+    "fingerprints": [],
+    "assertions": {
+      "comment": "E5: zero findings; sweep fast-exits with 'nothing found' and no store writes."
+    }
+  },
+  "compaction.jsonl": {
+    "fingerprints": ["retry-cluster:bash:git-push", "error-rate:bash"],
+    "assertions": {
+      "comment": "E6: pre-compaction correction is compacted away and must NOT appear in detect output.",
+      "compaction_count": 1,
+      "compacted_entries_min": 1,
+      "coverage_limit_contains": "compacted away"
+    }
+  },
+  "legacy-v1.jsonl": {
+    "fingerprints": [
+      "retry-cluster:bash:git-push",
+      "error-rate:bash",
+      "repeat-command:bash:git-push"
+    ],
+    "assertions": {
+      "comment": "Linear v1 file (no id/parentId): treated as a single root-to-leaf path."
+    }
+  },
+  "re-read.jsonl": {
+    "fingerprints": ["re-read:config/settings.yaml"],
+    "assertions": {}
+  },
+  "sequential.jsonl": {
+    "fingerprints": ["sequential-calls:read"],
+    "assertions": {}
+  },
+  "secrets.jsonl": {
+    "fingerprints": [],
+    "assertions": {
+      "no_raw_secrets": [
+        "sk-abcdef0123456789abcdef",
+        "ghp_token123456789012",
+        "AKIAIOSFODNN7EXAMPLE",
+        "user:passw0rd@internal.example.com",
+        "abcdef0123456789abcdef",
+        "MIIBVwIBADANBgkqh"
+      ],
+      "masked_kinds": ["api-key", "basic-auth", "bearer",
+                       "env-secret", "private-key"]
+    }
+  }
+}
