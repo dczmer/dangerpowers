@@ -51,7 +51,7 @@ _BUNDLED_TEMPLATES = {
     "bug.md": """---
 title: "{{title}}"
 type: bug
-state: draft
+state: open
 author: "{{author}}"
 created: {{date}}
 updated: {{date}}
@@ -85,7 +85,7 @@ updated: {{date}}
     "subtask.md": """---
 title: "{{title}}"
 type: subtask
-state: draft
+state: open
 author: "{{author}}"
 created: {{date}}
 updated: {{date}}
@@ -105,7 +105,7 @@ parent: "{{parent}}"
     "task.md": """---
 title: "{{title}}"
 type: task
-state: draft
+state: open
 author: "{{author}}"
 created: {{date}}
 updated: {{date}}
@@ -525,6 +525,17 @@ WARNING_INVALID_NO_REASON = "state is 'invalid' but no reason given"
 _FIELD_ENUMS = {"type": TYPES, "state": STATES, "priority": PRIORITIES}
 _DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
+# Parents carry a generated checklist of their subtasks, kept in a
+# level-2 section of the body. The subtask files stay authoritative;
+# every CLI write that can change the set resyncs the affected parents.
+SUBTASKS_HEADING = "## Subtasks"
+_SUBTASK_LINE_RE = re.compile(
+    r"^\s*-\s+\[( |x|X)\]\s+(\d{3}_[A-Za-z0-9\-_]+\.md)\b"
+)
+# Filename and title are separated by an em dash; splitting on the first
+# occurrence keeps titles that contain a dash intact.
+_SUBTASK_TITLE_SEP = " \u2014 "
+
 # Link tokens are exact, uppercase, with a colon, at line start or after
 # a markdown list bullet; targets are comma- or space-separated filenames.
 LINK_TOKENS = ("RELATED TO", "DEPENDS ON", "DUPLICATES", "INVALIDATES")
@@ -659,6 +670,196 @@ def _require_artifacts_dir(cfg: Config) -> Path:
             "(run './tasks/tasks.py init'?)"
         )
     return cfg.artifacts_dir
+
+
+# --------------------------------------------------------------------- #
+# Subtasks checklist (generated on the parent)                          #
+# --------------------------------------------------------------------- #
+
+
+def _section_span(lines: list, heading: str) -> Optional[tuple]:
+    """Locate a level-2 section: ``(heading line, first line after it)``.
+
+    The section runs to the next ``## `` heading or the end of the body.
+    """
+    start = None
+    for index, line in enumerate(lines):
+        if line.strip() == heading:
+            start = index
+            break
+    if start is None:
+        return None
+    end = len(lines)
+    for index in range(start + 1, len(lines)):
+        if lines[index].startswith("## "):
+            end = index
+            break
+    return start, end
+
+
+def has_subtasks_section(body: str) -> bool:
+    return _section_span(body.split("\n"), SUBTASKS_HEADING) is not None
+
+
+def parse_subtasks_section(body: str) -> list:
+    """Parse the ``## Subtasks`` checklist into ``[(filename, ticked)]``.
+
+    Entries keep file order; duplicates and ordering are left for
+    :func:`_subtask_checklist_issues` to report. An absent section yields
+    an empty list.
+    """
+    lines = body.split("\n")
+    span = _section_span(lines, SUBTASKS_HEADING)
+    if span is None:
+        return []
+    entries = []
+    for line in lines[span[0] + 1 : span[1]]:
+        match = _SUBTASK_LINE_RE.match(line)
+        if match is not None:
+            entries.append((match.group(2), match.group(1) in "xX"))
+    return entries
+
+
+def render_subtasks_section(entries: list) -> list:
+    """Render the checklist lines for ``[(filename, title, state)]``."""
+    lines = [SUBTASKS_HEADING]
+    for name, title, state in entries:
+        box = "x" if state == "complete" else " "
+        lines.append(f"- [{box}] {name}{_SUBTASK_TITLE_SEP}{title}")
+    return lines
+
+
+def rewrite_subtasks_section(body: str, entries: list) -> str:
+    """Replace the ``## Subtasks`` checklist in ``body``.
+
+    No entries removes the section entirely; a task without one gets it
+    inserted before ``## Links`` (or appended when there is no Links
+    section). The rest of the body is left alone.
+    """
+    lines = body.split("\n")
+    section = render_subtasks_section(entries)
+    span = _section_span(lines, SUBTASKS_HEADING)
+    if span is not None:
+        replacement = section + [""] if entries else []
+        lines[span[0] : span[1]] = replacement
+        return "\n".join(lines)
+    if not entries:
+        return body
+    for index, line in enumerate(lines):
+        if line.startswith("## Links"):
+            lines[index:index] = section + [""]
+            return "\n".join(lines)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    lines.extend(section)
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _parent_subtask_entries(artifacts_dir: Path, parent_name: str) -> list:
+    """Subtasks pointing at ``parent_name``: ``[(name, title, state)]``.
+
+    Sorted by filename, which is number order. Unparseable files are
+    skipped: ``validate`` reports them on their own.
+    """
+    entries = []
+    for path in sorted(artifacts_dir.iterdir()):
+        if _TASK_FILE_RE.match(path.name) is None:
+            continue
+        try:
+            fields, _ = read_task(path)
+        except TasksError:
+            continue
+        if fields.get("type") != "subtask":
+            continue
+        if fields.get("parent") != parent_name:
+            continue
+        entries.append(
+            (
+                path.name,
+                str(fields.get("title", "")),
+                str(fields.get("state", "")),
+            )
+        )
+    return entries
+
+
+def _sync_parent_subtasks(
+    artifacts_dir: Path, parent_name: str
+) -> Optional[Path]:
+    """Rewrite a parent's ``## Subtasks`` checklist from the corpus.
+
+    The subtask files are the source of truth; the checklist is a view
+    of them. Returns the rewritten path, or ``None`` when nothing
+    changed or ``parent_name`` is not a task/bug.
+    """
+    parent_path = artifacts_dir / parent_name
+    if _TASK_FILE_RE.match(parent_name) is None or not parent_path.is_file():
+        return None
+    fields, body = read_task(parent_path)
+    if fields.get("type") not in PARENT_TYPES:
+        return None
+    entries = _parent_subtask_entries(artifacts_dir, parent_name)
+    new_body = rewrite_subtasks_section(body, entries)
+    if new_body == body:
+        return None
+    fields["updated"] = _today()
+    parent_path.write_text(render_task(fields, new_body), encoding="utf-8")
+    return parent_path
+
+
+def _sync_parents(artifacts_dir: Path, names) -> None:
+    """Resync each named parent, ignoring empty/None names."""
+    for name in sorted({n for n in names if isinstance(n, str) and n}):
+        _sync_parent_subtasks(artifacts_dir, name)
+
+
+def _subtask_checklist_issues(
+    name: str, fields: dict, body: str, artifacts_dir: Path
+) -> list:
+    """Check a parent's checklist against the subtasks on disk.
+
+    The checklist is generated, so any difference from the rewritten
+    body is drift: a missing, stale, duplicated, misticked, or misordered
+    entry. Reported as one error naming the offenders.
+    """
+    if fields.get("type") not in PARENT_TYPES:
+        return []
+    expected = _parent_subtask_entries(artifacts_dir, name)
+    if rewrite_subtasks_section(body, expected) == body:
+        return []
+    actual_pairs = parse_subtasks_section(body)
+    expected_map = {
+        sub_name: state == "complete" for sub_name, _, state in expected
+    }
+    actual_map: dict = {}
+    for sub_name, ticked in actual_pairs:
+        actual_map.setdefault(sub_name, ticked)
+    problems = []
+    missing = [sub for sub in expected_map if sub not in actual_map]
+    if missing:
+        problems.append("missing " + ", ".join(missing))
+    stale = [sub for sub in actual_map if sub not in expected_map]
+    if stale:
+        problems.append("not a subtask here: " + ", ".join(stale))
+    misticked = [
+        sub
+        for sub in expected_map
+        if sub in actual_map and actual_map[sub] != expected_map[sub]
+    ]
+    if misticked:
+        problems.append("wrong tick: " + ", ".join(misticked))
+    if len(actual_pairs) != len(actual_map):
+        problems.append("duplicate entries")
+    if not problems:
+        problems.append("entries out of order or malformed lines")
+    return [
+        (
+            "error",
+            f"{name}: '{SUBTASKS_HEADING}' checklist is stale "
+            f"({'; '.join(problems)}); run `sync-subtasks` to rewrite it",
+        )
+    ]
 
 
 # --------------------------------------------------------------------- #
@@ -804,7 +1005,7 @@ def cmd_new(args: argparse.Namespace) -> int:
     fields, body = parse_task(filled, template_name)
     if parent_name is not None:
         fields["parent"] = parent_name
-    fields["state"] = args.state or "draft"
+    fields["state"] = args.state or "open"
     if args.priority:
         fields["priority"] = args.priority
     if args.tags is not None:
@@ -839,17 +1040,86 @@ def cmd_new(args: argparse.Namespace) -> int:
     if path.exists():
         raise TasksError(f"filename collision: {path.name} already exists")
     path.write_text(render_task(fields, body), encoding="utf-8")
+    if parent_name is not None:
+        _sync_parent_subtasks(artifacts_dir, parent_name)
     print(path)
     return 0
+
+
+def _split_multi(flag: str, values: Optional[list]) -> Optional[set]:
+    """Flatten repeatable, comma-delimited filter values.
+
+    ``--state draft,open --state invalid`` yields ``{draft, open,
+    invalid}``. Returns ``None`` when the flag was not given at all, so
+    an absent filter differs from a filter that matches nothing.
+    """
+    if values is None:
+        return None
+    wanted = set()
+    for value in values:
+        for part in value.split(","):
+            item = part.strip()
+            if item:
+                wanted.add(item)
+    if not wanted:
+        raise TasksError(f"{flag} needs at least one non-empty value")
+    return wanted
+
+
+def _format_row(number: int, fields: dict, depth: int = 0) -> str:
+    """One listing line, indented two spaces per nesting depth."""
+    return (
+        f"{'  ' * depth}{number:03d}  {fields.get('state', '')}  "
+        f"{fields.get('type', '')}  {fields.get('title', '')}"
+    )
+
+
+def _print_tree(rows: list) -> None:
+    """Print rows with subtasks indented under their parent.
+
+    Nesting is one level deep because subtasks cannot have subtasks. A
+    subtask whose parent is not part of the listing — filtered out, or a
+    parent that is itself a subtask — is printed at the top level rather
+    than hidden.
+    """
+    parent_names = {
+        name for _, fields, name in rows if fields.get("type") in PARENT_TYPES
+    }
+    children: dict = {}
+    roots = []
+    for row in rows:
+        name = row[2]
+        parent = row[1].get("parent")
+        if (
+            row[1].get("type") == "subtask"
+            and isinstance(parent, str)
+            and parent in parent_names
+            and parent != name
+        ):
+            children.setdefault(parent, []).append(row)
+        else:
+            roots.append(row)
+    for root in roots:
+        print(_format_row(root[0], root[1]))
+        for child in children.get(root[2], []):
+            print(_format_row(child[0], child[1], depth=1))
 
 
 def cmd_list(args: argparse.Namespace) -> int:
     """One line per task: `ID  state  type  title`.
 
+    Filters accept comma-delimited values and may be repeated: values
+    within one flag are OR-ed, different flags are AND-ed. With
+    ``--tree`` subtasks are indented under their parent task.
+
     Unparseable files are skipped with a stderr warning so one corrupt
     file cannot take down the survey of the whole corpus.
     """
     artifacts_dir = _require_artifacts_dir(_load_config(args))
+    state_filter = _split_multi("--state", args.state)
+    type_filter = _split_multi("--type", args.type)
+    author_filter = _split_multi("--author", args.author)
+    tag_filter = _split_multi("--tag", args.tag)
     rows = []
     for path in sorted(artifacts_dir.iterdir()):
         match = _TASK_FILE_RE.match(path.name)
@@ -860,24 +1130,22 @@ def cmd_list(args: argparse.Namespace) -> int:
         except TasksError as exc:
             _warn(f"skipping {path.name}: {exc}")
             continue
-        rows.append((int(match.group(1)), fields))
-    if args.state:
-        wanted = set(args.state)
-        rows = [row for row in rows if row[1].get("state") in wanted]
-    if args.type:
-        wanted = set(args.type)
-        rows = [row for row in rows if row[1].get("type") in wanted]
-    if args.author:
-        wanted = set(args.author)
-        rows = [row for row in rows if row[1].get("author") in wanted]
-    if args.tag:
-        wanted = set(args.tag)
-        rows = [row for row in rows if wanted & set(row[1].get("tags") or [])]
-    for number, fields in rows:
-        print(
-            f"{number:03d}  {fields.get('state', '')}  "
-            f"{fields.get('type', '')}  {fields.get('title', '')}"
-        )
+        rows.append((int(match.group(1)), fields, path.name))
+    if state_filter is not None:
+        rows = [row for row in rows if row[1].get("state") in state_filter]
+    if type_filter is not None:
+        rows = [row for row in rows if row[1].get("type") in type_filter]
+    if author_filter is not None:
+        rows = [row for row in rows if row[1].get("author") in author_filter]
+    if tag_filter is not None:
+        rows = [
+            row for row in rows if tag_filter & set(row[1].get("tags") or [])
+        ]
+    if args.tree:
+        _print_tree(rows)
+        return 0
+    for number, fields, _ in rows:
+        print(_format_row(number, fields))
     return 0
 
 
@@ -908,6 +1176,7 @@ def cmd_set_state(args: argparse.Namespace) -> int:
     fields["updated"] = _today()
     _warn_if_invalid_without_reason(fields)
     path.write_text(render_task(fields, body), encoding="utf-8")
+    _sync_parents(artifacts_dir, [fields.get("parent")])
     print(path)
     return 0
 
@@ -929,6 +1198,7 @@ def cmd_set(args: argparse.Namespace) -> int:
         )
         raise TasksError(f"unknown field {field!r}; settable: {settable}")
     fields, body = read_task(path)
+    old_parent = fields.get("parent")
     if field == "tags":
         fields["tags"] = [
             item.strip() for item in value.split(",") if item.strip()
@@ -975,6 +1245,7 @@ def cmd_set(args: argparse.Namespace) -> int:
         fields["updated"] = _today()
     _warn_if_invalid_without_reason(fields)
     path.write_text(render_task(fields, body), encoding="utf-8")
+    _sync_parents(artifacts_dir, [old_parent, fields.get("parent")])
     print(path)
     return 0
 
@@ -996,6 +1267,7 @@ def _validate_file(path: Path, artifacts_dir: Path) -> list:
         issues.append(("error", f"{name}: {exc}"))
         return issues
     issues.extend(_field_issues(name, fields, artifacts_dir))
+    issues.extend(_subtask_checklist_issues(name, fields, body, artifacts_dir))
     for token, targets in scan_links(body):
         for target in targets:
             if not (artifacts_dir / target).is_file():
@@ -1083,7 +1355,9 @@ def cmd_validate(args: argparse.Namespace) -> int:
     stdout as ``error: <file>: ...`` / ``warning: <file>: ...`` lines.
     Any file in the artifacts dir not matching ``NNN_slug.md`` is an
     error, except the installed tooling (``tasks.py``, ``tasks.yaml``,
-    and the ``templates/`` dir), which is ignored.
+    and the ``templates/`` dir), which is ignored. A parent's
+    ``## Subtasks`` checklist must match its subtasks; drift is an error
+    that ``sync-subtasks`` repairs.
     """
     cfg = _load_config(args)
     if args.id:
@@ -1102,6 +1376,39 @@ def cmd_validate(args: argparse.Namespace) -> int:
     for level, message in issues:
         print(f"{level}: {message}")
     return 2 if any(level == "error" for level, _ in issues) else 0
+
+
+def cmd_sync_subtasks(args: argparse.Namespace) -> int:
+    """Rewrite parents' ``## Subtasks`` checklists from the task files.
+
+    With no arguments every task/bug is resynced; otherwise only the
+    given ids. The checklist is generated, so this is the repair path
+    for drift that ``validate`` reports (hand edits, files added or
+    edited outside the CLI, or tasks filed before checklists existed).
+    """
+    artifacts_dir = _require_artifacts_dir(_load_config(args))
+    if args.id:
+        paths = [resolve_id(artifacts_dir, arg) for arg in args.id]
+    else:
+        paths = sorted(
+            p
+            for p in artifacts_dir.iterdir()
+            if _TASK_FILE_RE.match(p.name) is not None
+        )
+    for path in paths:
+        fields, _ = read_task(path)
+        if fields.get("type") not in PARENT_TYPES:
+            if not args.id:
+                # A full sweep covers every task/bug; subtasks have no
+                # checklist of their own.
+                continue
+            raise TasksError(
+                f"{path.name} has type {fields.get('type')!r}; "
+                "subtasks hang off task or bug"
+            )
+        changed = _sync_parent_subtasks(artifacts_dir, path.name)
+        print(changed or f"{path.name}: up to date")
+    return 0
 
 
 def cmd_links(args: argparse.Namespace) -> int:
@@ -1228,10 +1535,35 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("list", help="list tasks, one per line")
     _add_global(p)
-    p.add_argument("--state", action="append")
-    p.add_argument("--type", action="append")
-    p.add_argument("--tag", action="append")
-    p.add_argument("--author", action="append")
+    p.add_argument(
+        "--state",
+        action="append",
+        metavar="STATE[,STATE...]",
+        help="match any of these states (comma-separated, repeatable)",
+    )
+    p.add_argument(
+        "--type",
+        action="append",
+        metavar="TYPE[,TYPE...]",
+        help="match any of these types (comma-separated, repeatable)",
+    )
+    p.add_argument(
+        "--tag",
+        action="append",
+        metavar="TAG[,TAG...]",
+        help="match any of these tags (comma-separated, repeatable)",
+    )
+    p.add_argument(
+        "--author",
+        action="append",
+        metavar="AUTHOR[,AUTHOR...]",
+        help="match any of these authors (comma-separated, repeatable)",
+    )
+    p.add_argument(
+        "--tree",
+        action="store_true",
+        help="indent subtasks under their parent task",
+    )
     p.set_defaults(command="list", func=cmd_list)
 
     p = sub.add_parser("show", help="print a task file verbatim")
@@ -1257,6 +1589,19 @@ def build_parser() -> argparse.ArgumentParser:
     _add_global(p)
     p.add_argument("id", nargs="*")
     p.set_defaults(command="validate", func=cmd_validate)
+
+    p = sub.add_parser(
+        "sync-subtasks",
+        help="rewrite parents' ## Subtasks checklists from the task files",
+    )
+    _add_global(p)
+    p.add_argument(
+        "id",
+        nargs="*",
+        metavar="ID",
+        help="task/bug ids to resync (default: every task and bug)",
+    )
+    p.set_defaults(command="sync-subtasks", func=cmd_sync_subtasks)
 
     p = sub.add_parser("links", help="show outbound/inbound links")
     _add_global(p)
