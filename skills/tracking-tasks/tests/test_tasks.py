@@ -725,7 +725,7 @@ class TestNew(ProjectFixture):
         fields, body = tasks.read_task(path)
         self.assertEqual(fields["title"], "Fix: Login Redirect!")
         self.assertEqual(fields["type"], "task")
-        self.assertEqual(fields["state"], "draft")
+        self.assertEqual(fields["state"], "open")
         self.assertEqual(fields["author"], "Ada")
         today = datetime.date.today().isoformat()  # noqa: DTZ011
         self.assertEqual(fields["created"], today)
@@ -913,7 +913,7 @@ class TestList(ProjectFixture):
             "task",
             "Gamma",
             "--state",
-            "open",
+            "in-progress",
             "--author",
             "Bob",
             "--tags",
@@ -931,47 +931,99 @@ class TestList(ProjectFixture):
         self.assertEqual(
             lines,
             [
-                "001  draft  task  Alpha",
-                "002  draft  bug  Beta",
-                "003  open  task  Gamma",
+                "001  open  task  Alpha",
+                "002  open  bug  Beta",
+                "003  in-progress  task  Gamma",
             ],
         )
 
     def test_filter_state(self):
         self.assertEqual(
-            self._lines("--state", "open"),
+            self._lines("--state", "in-progress"),
             [
-                "003  open  task  Gamma",
+                "003  in-progress  task  Gamma",
             ],
         )
 
     def test_filter_state_repeatable_is_or(self):
-        lines = self._lines("--state", "draft", "--state", "open")
+        lines = self._lines("--state", "open", "--state", "in-progress")
         self.assertEqual(len(lines), 3)
+
+    def test_filter_state_comma_list(self):
+        self.assertEqual(
+            self._lines("--state", "open,in-progress"),
+            [
+                "001  open  task  Alpha",
+                "002  open  bug  Beta",
+                "003  in-progress  task  Gamma",
+            ],
+        )
+        self.assertEqual(
+            self._lines("--state", "draft, in-progress"),
+            ["003  in-progress  task  Gamma"],
+        )
+
+    def test_filter_comma_list_and_repeat_combine(self):
+        lines = self._lines("--state", "draft,open", "--state", "in-progress")
+        self.assertEqual(len(lines), 3)
+
+    def test_empty_comma_list_is_error(self):
+        code, out, err = self.run_cli("list", "--state", ",")
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertIn("tasks.py: error:", err)
+        self.assertIn("--state", err)
 
     def test_filter_type(self):
         self.assertEqual(
-            self._lines("--type", "bug"), ["002  draft  bug  Beta"]
+            self._lines("--type", "bug"), ["002  open  bug  Beta"]
+        )
+
+    def test_filter_type_comma_list(self):
+        self.assertEqual(
+            self._lines("--type", "bug,task"),
+            [
+                "001  open  task  Alpha",
+                "002  open  bug  Beta",
+                "003  in-progress  task  Gamma",
+            ],
         )
 
     def test_filter_tag(self):
         self.assertEqual(
-            self._lines("--tag", "auth"), ["002  draft  bug  Beta"]
+            self._lines("--tag", "auth"), ["002  open  bug  Beta"]
+        )
+
+    def test_filter_tag_comma_list(self):
+        self.assertEqual(
+            self._lines("--tag", "auth,cli"),
+            [
+                "002  open  bug  Beta",
+                "003  in-progress  task  Gamma",
+            ],
         )
 
     def test_filter_author(self):
         self.assertEqual(
-            self._lines("--author", "Bob"), ["003  open  task  Gamma"]
+            self._lines("--author", "Bob"),
+            ["003  in-progress  task  Gamma"],
         )
+
+    def test_filter_author_comma_list(self):
+        self.assertEqual(len(self._lines("--author", "Ada,Bob")), 3)
 
     def test_filters_combine_with_and(self):
         self.assertEqual(
-            self._lines("--state", "open", "--tag", "cli"),
-            ["003  open  task  Gamma"],
+            self._lines("--state", "in-progress", "--tag", "cli"),
+            ["003  in-progress  task  Gamma"],
         )
-        # AND across flag types: Beta is draft but not authored by Bob.
+        # AND across flag types: Beta is open but not authored by Bob.
+        self.assertEqual(self._lines("--author", "Bob", "--state", "open"), [])
+
+    def test_comma_lists_combine_with_and_across_flags(self):
         self.assertEqual(
-            self._lines("--author", "Bob", "--state", "draft"), []
+            self._lines("--tag", "auth,cli", "--type", "bug"),
+            ["002  open  bug  Beta"],
         )
 
     def test_skips_unparseable_file_with_warning(self):
@@ -984,9 +1036,9 @@ class TestList(ProjectFixture):
         self.assertEqual(
             out.splitlines(),
             [
-                "001  draft  task  Alpha",
-                "002  draft  bug  Beta",
-                "003  open  task  Gamma",
+                "001  open  task  Alpha",
+                "002  open  bug  Beta",
+                "003  in-progress  task  Gamma",
             ],
         )
         self.assertIn("tasks.py: warning:", err)
@@ -1001,6 +1053,88 @@ class TestList(ProjectFixture):
         self.assertEqual(out, "")
         self.assertIn("tasks.py: error:", err)
         self.assertIn("init", err)
+
+
+class TestListTree(ProjectFixture):
+    def setUp(self):
+        super().setUp()
+        self.run_cli("init", "--author", "Ada")
+        self.run_cli("new", "task", "Alpha")
+        self.run_cli("new", "bug", "Beta")
+        self.run_cli("new", "subtask", "Child", "--parent", "001")
+        self.run_cli("new", "subtask", "Kid", "--parent", "001")
+        self.run_cli("new", "task", "Delta")
+
+    def _lines(self, *argv):
+        code, out, err = self.run_cli("list", *argv)
+        self.assertEqual((code, err), (0, ""))
+        return out.splitlines()
+
+    def test_tree_nests_subtasks_under_parent(self):
+        self.assertEqual(
+            self._lines("--tree"),
+            [
+                "001  open  task  Alpha",
+                "  003  open  subtask  Child",
+                "  004  open  subtask  Kid",
+                "002  open  bug  Beta",
+                "005  open  task  Delta",
+            ],
+        )
+
+    def test_flat_listing_is_number_order(self):
+        self.assertEqual(
+            self._lines(),
+            [
+                "001  open  task  Alpha",
+                "002  open  bug  Beta",
+                "003  open  subtask  Child",
+                "004  open  subtask  Kid",
+                "005  open  task  Delta",
+            ],
+        )
+
+    def test_tree_hides_subtasks_of_filtered_out_parents(self):
+        self.assertEqual(
+            self._lines("--type", "task", "--tree"),
+            [
+                "001  open  task  Alpha",
+                "005  open  task  Delta",
+            ],
+        )
+
+    def test_tree_lists_orphaned_subtask_at_top_level(self):
+        # The parent is excluded by the filter, so the subtask is a root
+        # rather than being hidden with it.
+        self.assertEqual(
+            self._lines("--type", "subtask", "--state", "open", "--tree"),
+            [
+                "003  open  subtask  Child",
+                "004  open  subtask  Kid",
+            ],
+        )
+
+    def test_tree_does_not_nest_under_a_subtask_parent(self):
+        # Subtasks cannot have subtasks; a corrupt file must not vanish.
+        path = self.project / "tasks" / "006_stray.md"
+        fields = {
+            "title": "Stray",
+            "type": "subtask",
+            "state": "open",
+            "author": "Ada",
+            "created": "2024-01-01",
+            "updated": "2024-01-01",
+            "parent": "003_child.md",
+        }
+        path.write_text(tasks.render_task(fields, ""), encoding="utf-8")
+        lines = self._lines("--tree")
+        self.assertIn("006  open  subtask  Stray", lines)
+        self.assertNotIn("    006  open  subtask  Stray", lines)
+
+    def test_tree_respects_comma_filters(self):
+        self.assertEqual(
+            self._lines("--state", "draft,in-progress", "--tree"), []
+        )
 
 
 class TestShow(ProjectFixture):
@@ -1133,7 +1267,7 @@ class TestSetState(ProjectFixture):
 
     def test_same_state_mutation_is_byte_identical(self):
         before = self.path.read_text(encoding="utf-8")
-        code, _, err = self.run_cli("set-state", "001", "draft")
+        code, _, err = self.run_cli("set-state", "001", "open")
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
 
@@ -1421,7 +1555,11 @@ class TestValidate(ProjectFixture):
         return self.run_cli("validate", *argv)
 
     def test_valid_corpus_is_clean(self):
-        self._write("001_a.md", _valid_fields())
+        self._write(
+            "001_a.md",
+            _valid_fields(),
+            body="## Subtasks\n- [ ] 003_c.md — T\n\n## Links\n",
+        )
         self._write("002_b.md", _valid_fields(type="bug"))
         self._write(
             "003_c.md",
@@ -1429,6 +1567,68 @@ class TestValidate(ProjectFixture):
         )
         code, out, err = self._validate()
         self.assertEqual((code, out, err), (0, "", ""))
+
+    def test_stale_checklist_is_error(self):
+        # 003_c exists but the parent's checklist never listed it.
+        self._write("001_a.md", _valid_fields(), body="## Links\n")
+        self._write(
+            "003_c.md",
+            _valid_fields(type="subtask", parent="001_a.md"),
+        )
+        code, out, _ = self._validate("001")
+        self.assertEqual(code, 2)
+        self.assertIn("checklist is stale", out)
+        self.assertIn("missing 003_c.md", out)
+        self.assertIn("sync-subtasks", out)
+
+    def test_wrong_tick_is_error(self):
+        self._write(
+            "001_a.md",
+            _valid_fields(),
+            body="## Subtasks\n- [x] 003_c.md — T\n\n## Links\n",
+        )
+        self._write(
+            "003_c.md",
+            _valid_fields(type="subtask", parent="001_a.md"),
+        )
+        code, out, _ = self._validate("001")
+        self.assertEqual(code, 2)
+        self.assertIn("wrong tick: 003_c.md", out)
+
+    def test_missing_tick_is_error(self):
+        self._write(
+            "001_a.md",
+            _valid_fields(),
+            body="## Subtasks\n- [ ] 003_c.md — T\n\n## Links\n",
+        )
+        self._write(
+            "003_c.md",
+            _valid_fields(type="subtask", parent="001_a.md", state="complete"),
+        )
+        code, out, _ = self._validate("001")
+        self.assertEqual(code, 2)
+        self.assertIn("wrong tick: 003_c.md", out)
+
+    def test_checklist_entry_that_is_not_a_subtask_is_error(self):
+        self._write(
+            "001_a.md",
+            _valid_fields(),
+            body="## Subtasks\n- [ ] 002_b.md — T\n\n## Links\n",
+        )
+        self._write("002_b.md", _valid_fields())
+        code, out, _ = self._validate("001")
+        self.assertEqual(code, 2)
+        self.assertIn("not a subtask here: 002_b.md", out)
+
+    def test_empty_checklist_section_is_error(self):
+        self._write(
+            "001_a.md",
+            _valid_fields(),
+            body="## Subtasks\n\n## Links\n",
+        )
+        code, out, _ = self._validate("001")
+        self.assertEqual(code, 2)
+        self.assertIn("checklist is stale", out)
 
     def test_missing_required_field(self):
         fields = _valid_fields()
@@ -1608,6 +1808,149 @@ class TestValidate(ProjectFixture):
         self.assertEqual(code, 2)
         self.assertIn("warning:", out)
         self.assertIn("error:", out)
+
+
+class TestSubtasksChecklist(ProjectFixture):
+    """The parent's `## Subtasks` list is generated by the CLI."""
+
+    def setUp(self):
+        super().setUp()
+        self.run_cli("init", "--author", "Ada")
+        self.run_cli("new", "task", "Alpha")
+        self.run_cli("new", "task", "Beta")
+        self.parent = self.project / "tasks" / "001_alpha.md"
+
+    def _body(self, path=None):
+        return tasks.read_task(path or self.parent)[1]
+
+    def test_new_subtask_lists_itself_on_the_parent(self):
+        code, _, err = self.run_cli(
+            "new", "subtask", "Child", "--parent", "001"
+        )
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(
+            "## Subtasks\n- [ ] 003_child.md — Child\n", self._body()
+        )
+
+    def test_checklist_sits_before_links(self):
+        self.run_cli("new", "subtask", "Child", "--parent", "001")
+        body = self._body()
+        self.assertLess(body.index("## Subtasks"), body.index("## Links"))
+
+    def test_checklist_appended_without_a_links_section(self):
+        fields, _ = tasks.read_task(self.parent)
+        self.parent.write_text(
+            tasks.render_task(fields, "# Alpha\n\n## Why\n"),
+            encoding="utf-8",
+        )
+        self.run_cli("new", "subtask", "Child", "--parent", "001")
+        body = self._body()
+        self.assertIn("## Subtasks\n- [ ] 003_child.md — Child\n", body)
+        self.assertLess(body.index("## Why"), body.index("## Subtasks"))
+
+    def test_checklist_entries_are_in_number_order(self):
+        self.run_cli("new", "subtask", "First", "--parent", "001")
+        self.run_cli("new", "subtask", "Second", "--parent", "001")
+        body = self._body()
+        self.assertLess(
+            body.index("003_first.md"), body.index("004_second.md")
+        )
+
+    def test_completing_subtask_ticks_the_box(self):
+        self.run_cli("new", "subtask", "Child", "--parent", "001")
+        self.run_cli("set-state", "003", "complete")
+        self.assertIn("- [x] 003_child.md — Child", self._body())
+
+    def test_reopening_subtask_clears_the_tick(self):
+        self.run_cli("new", "subtask", "Child", "--parent", "001")
+        self.run_cli("set-state", "003", "complete")
+        self.run_cli("set-state", "003", "open")
+        self.assertIn("- [ ] 003_child.md — Child", self._body())
+
+    def test_invalid_subtask_stays_unticked(self):
+        self.run_cli("new", "subtask", "Child", "--parent", "001")
+        self.run_cli(
+            "set-state", "003", "invalid", "--reason", "wrong premise"
+        )
+        self.assertIn("- [ ] 003_child.md — Child", self._body())
+
+    def test_retitling_subtask_updates_the_parent_line(self):
+        self.run_cli("new", "subtask", "Child", "--parent", "001")
+        self.run_cli("set", "003", "title", "Renamed child")
+        self.assertIn("- [ ] 003_child.md — Renamed child", self._body())
+
+    def test_moving_subtask_moves_the_line(self):
+        self.run_cli("new", "subtask", "Child", "--parent", "001")
+        self.run_cli("set", "003", "parent", "002_beta.md")
+        self.assertNotIn("## Subtasks", self._body())
+        self.assertIn(
+            "- [ ] 003_child.md — Child",
+            self._body(self.project / "tasks" / "002_beta.md"),
+        )
+
+    def test_parent_updated_refreshed_by_a_new_subtask(self):
+        fields, _ = tasks.read_task(self.parent)
+        fields["updated"] = "2020-01-01"
+        self.parent.write_text(
+            tasks.render_task(fields, "# Alpha\n"), encoding="utf-8"
+        )
+        self.run_cli("new", "subtask", "Child", "--parent", "001")
+        fields, _ = tasks.read_task(self.parent)
+        today = datetime.date.today().isoformat()  # noqa: DTZ011
+        self.assertEqual(fields["updated"], today)
+
+    def test_parent_without_subtasks_has_no_section(self):
+        self.run_cli("set-state", "001", "in-progress")
+        self.assertNotIn("## Subtasks", self._body())
+
+    def test_validate_is_clean_after_cli_writes(self):
+        self.run_cli("new", "subtask", "Child", "--parent", "001")
+        self.run_cli("new", "subtask", "Kid", "--parent", "001")
+        self.run_cli("set-state", "003", "complete")
+        code, out, err = self.run_cli("validate")
+        self.assertEqual((code, out, err), (0, "", ""))
+
+    def test_sync_subtasks_repairs_a_hand_edited_checklist(self):
+        self.run_cli("new", "subtask", "Child", "--parent", "001")
+        fields, body = tasks.read_task(self.parent)
+        broken = body.replace("- [ ] 003_child.md — Child\n", "")
+        self.parent.write_text(
+            tasks.render_task(fields, broken), encoding="utf-8"
+        )
+        self.assertEqual(self.run_cli("validate")[0], 2)
+        code, out, err = self.run_cli("sync-subtasks", "001")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("001_alpha.md", out)
+        self.assertEqual(self.run_cli("validate")[0], 0)
+
+    def test_sync_subtasks_with_no_ids_covers_every_parent(self):
+        self.run_cli("new", "subtask", "Child", "--parent", "001")
+        self.run_cli("new", "subtask", "Other", "--parent", "002")
+        code, out, err = self.run_cli("sync-subtasks")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(
+            out.splitlines(),
+            [
+                "001_alpha.md: up to date",
+                "002_beta.md: up to date",
+            ],
+        )
+        self.assertEqual(self.run_cli("validate")[0], 0)
+
+    def test_sync_subtasks_rejects_a_subtask_id(self):
+        self.run_cli("new", "subtask", "Child", "--parent", "001")
+        code, _, err = self.run_cli("sync-subtasks", "003")
+        self.assertEqual(code, 1)
+        self.assertIn("task or bug", err)
+
+    def test_sync_subtasks_removes_a_stale_section(self):
+        fields, _ = tasks.read_task(self.parent)
+        body = "## Subtasks\n- [ ] 099_gone.md — Gone\n\n## Links\n"
+        self.parent.write_text(
+            tasks.render_task(fields, body), encoding="utf-8"
+        )
+        self.run_cli("sync-subtasks", "001")
+        self.assertNotIn("## Subtasks", self._body())
 
 
 class TestLinks(ProjectFixture):

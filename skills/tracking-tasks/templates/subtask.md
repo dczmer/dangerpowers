@@ -1,7 +1,7 @@
 ---
 title: "{{title}}"
 type: subtask
-state: draft
+state: open
 author: "{{author}}"
 created: {{date}}
 updated: {{date}}

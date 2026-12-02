@@ -17,15 +17,17 @@ ripgrep (`tasks.py grep`) is the query layer over the task corpus.
 
 ## Setup
 
-1. Check for a `tasks/tasks.yaml` config in the project (walk up from the
-   working directory). Run `init` in the project root when there is none —
-   this creates the config, the artifacts directory that holds task files,
-   and installs the CLI plus templates into `tasks/`.
-2. After `init`, use the repo-installed `./tasks/tasks.py` for every
-   command; the copy at `scripts/tasks.py` relative to this skill
-   directory is only a fallback for projects not yet initialized. The
-   user can run `./tasks/tasks.py` directly — no agent needed.
-3. Resolve the author once with `new --author`, the config `author` field,
+1. Check for a `tasks/tasks.yaml` config in the project, walking up from
+   the working directory.
+2. Use the repo-installed `./tasks/tasks.py` for every command. The user
+   can run it directly — no agent needed.
+3. Run the skill copy — `scripts/tasks.py` relative to this skill
+   directory — from the project root to create or reinstall `tasks/`: it
+   writes `tasks.yaml` when missing and always installs the current script
+   and templates into `tasks/`, leaving an existing config alone. An
+   installed copy cannot replace itself, so this is also the upgrade path
+   for a project whose `./tasks/tasks.py` is stale.
+4. Resolve the author once with `new --author`, the config `author` field,
    `git config user.name`, or `$USER` — the CLI picks the first that works.
 
 ## Using the CLI
@@ -39,19 +41,27 @@ ripgrep (`tasks.py grep`) is the query layer over the task corpus.
 - Edit the body (descriptions, checklists, `## Links` lines, `## Open
   Questions`) with normal file tools.
 - Use `show` to read a task, `list` with filters to survey the corpus, and
-  `grep` to search bodies with ripgrep syntax.
+  `grep` to search bodies with ripgrep syntax. `list --tree` prints subtasks
+  indented under their parent, so relationships are visible in one pass.
 
 ## Lifecycle rules
 
-- States are `draft`, `open`, `in-progress`, `complete`, plus `invalid`. The
-  chain `draft → open → in-progress → complete` is descriptive only: any state
-  may transition to any other via `set-state`.
+- States are `draft`, `open`, `in-progress`, `complete`, plus `invalid`.
+  `open` is the default for every new task; `draft` marks work filed before
+  it could be verified (see Verification). The chain `draft → open →
+  in-progress → complete` is descriptive only: any state may transition to
+  any other via `set-state`.
 - Invalidate a task with `set-state <id> invalid --reason "<free-text why>"`.
   The reason is mandatory — superseded, wrong premise, and duplicate
   invalidations all get one — and lands in the task's `reason` frontmatter
   field for the record.
 - Create a subtask with `new subtask --parent <id>`. The parent must exist
   and be a `task` or `bug` — subtasks cannot have subtasks.
+- The parent carries a generated `## Subtasks` checklist: one
+  `- [ ] NNN_slug.md — title` line per subtask, in number order, ticked when
+  that subtask is `complete`. The CLI writes it whenever a subtask is
+  created, retitled, re-parented, or changes state — so never hand-edit it.
+  `validate` fails when the list drifts and `sync-subtasks` rewrites it.
 
 ## Writing tasks
 
@@ -65,8 +75,9 @@ user a question the repository can answer.
 
 Verify the request's claims against the code: confirm the referenced files,
 functions, and endpoints exist, and reproduce the bug when possible. Put
-anything unverifiable in `## Open Questions` and leave the task in `draft`
-until it is resolved.
+anything unverifiable in `## Open Questions` and file the task with `--state
+draft`, flipping it to `open` once the question is answered. A task whose
+claims all check out stays in the default `open`.
 
 ### Task quality
 
@@ -138,7 +149,9 @@ RELATED TO: 007_monitor-dead-letter-depth.md
 - Change state only through `set-state` — hand-editing `state` leaves
   `updated` stale and breaks the audit trail. The body is the only part
   you edit by hand: descriptions, checklists, `## Links` lines, `## Open
-  Questions`.
+  Questions`. The `## Subtasks` section is generated — hand-editing it
+  (adding a line, ticking a box) is drift that `validate` reports; change
+  the subtask through the CLI instead.
 - Match link tokens exactly: uppercase, with the colon. `Depends on:` or a
   missing colon is invisible to `links` and `validate`.
 - Run `validate` after bulk edits (renames, scripted changes, manual
@@ -146,6 +159,11 @@ RELATED TO: 007_monitor-dead-letter-depth.md
   The installed tooling (`tasks.py`, `tasks.yaml`, `templates/`) lives in
   the artifacts dir and is ignored by `validate` — anything else that is
   not `NNN_slug.md` is an error.
+- Upgrade by running the skill copy's `init` from the project root: the
+  installed `./tasks/tasks.py` reports "already the running script" and
+  keeps its own version, so a stale project copy never heals itself.
+  Parents filed before the `## Subtasks` checklist existed show up in
+  `validate` as drift until `sync-subtasks` writes their checklist once.
 - Use `set <id> updated <date>` only to repair a stale timestamp; every
   CLI write refreshes `updated` automatically, so a backdated `updated`
   signals a manual repair. Backdating to make a task look touched for a
@@ -156,8 +174,9 @@ RELATED TO: 007_monitor-dead-letter-depth.md
 Run after creating or substantially editing a task:
 
 - [ ] Grounded: scanned the code, docs, git log, and existing tasks first.
-- [ ] Verified: every claim in the task checked against the code; the rest
-      lives in `## Open Questions` and the state is `draft`.
+- [ ] Verified: every claim in the task checked against the code; anything
+      unverified lives in `## Open Questions` and the task is `draft` (the
+      default is `open` for verified work).
 - [ ] Sections complete per template: why/how/definition-of-done for tasks;
       repro steps, expected vs actual, evidence, environment for bugs.
 - [ ] Definition of done is a checkable bullet list; one chunk of work per
