@@ -43,6 +43,18 @@ ripgrep (`tasks.py grep`) is the query layer over the task corpus.
 - Use `show` to read a task, `list` with filters to survey the corpus, and
   `grep` to search bodies with ripgrep syntax. `list --tree` prints subtasks
   indented under their parent, so relationships are visible in one pass.
+- Close a finished task with `close`: one step, and it refuses a parent
+  with live subtasks. `set-state` to a terminal state stays permissive
+  (any→any, per the lifecycle rules) and instead prints a `note:` on
+  stderr when the last live subtask closes. The strict/permissive split
+  is deliberate.
+- `check <id> [--closed]` is the read-only gate for scripts and CI: it
+  walks the task's chain (ancestors and their subtasks) and reports each
+  violation with the command that fixes it, exiting 2 on violations.
+  `validate` and `check` also take `--json` for a stable machine-readable
+  schema.
+- Ids resolve by number, exact or unique filename, and tolerate a
+  lowercase letter suffix (`082a` resolves task `082`).
 
 ## Lifecycle rules
 
@@ -59,9 +71,14 @@ ripgrep (`tasks.py grep`) is the query layer over the task corpus.
   and be a `task` or `bug` — subtasks cannot have subtasks.
 - The parent carries a generated `## Subtasks` checklist: one
   `- [ ] NNN_slug.md — title` line per subtask, in number order, ticked when
-  that subtask is `complete`. The CLI writes it whenever a subtask is
-  created, retitled, re-parented, or changes state — so never hand-edit it.
+  that subtask is terminal (`complete` or `invalid`). The CLI writes it
+  whenever a subtask is created, retitled, re-parented, or changes state —
+  so never hand-edit it.
   `validate` fails when the list drifts and `sync-subtasks` rewrites it.
+- Closure means closed, everywhere: when every subtask is terminal, close
+  the parent, and a `complete` parent never has live subtasks — `validate`
+  errors on either. An `invalid` parent is exempt: invalidation can
+  deliberately orphan work.
 
 ## Writing tasks
 
@@ -159,11 +176,17 @@ RELATED TO: 007_monitor-dead-letter-depth.md
   The installed tooling (`tasks.py`, `tasks.yaml`, `templates/`) lives in
   the artifacts dir and is ignored by `validate` — anything else that is
   not `NNN_slug.md` is an error.
+- Global `--dir`/`--config` work on either side of the subcommand:
+  `tasks.py --dir X list` and `tasks.py list --dir X` target the same
+  corpus.
 - Upgrade by running the skill copy's `init` from the project root: the
   installed `./tasks/tasks.py` reports "already the running script" and
   keeps its own version, so a stale project copy never heals itself.
   Parents filed before the `## Subtasks` checklist existed show up in
   `validate` as drift until `sync-subtasks` writes their checklist once.
+  After upgrading, run a one-time `sync-subtasks` to retick checklists
+  for invalidated subtasks, and expect `validate` to flag previously
+  silent closure drift until states are reconciled.
 - Use `set <id> updated <date>` only to repair a stale timestamp; every
   CLI write refreshes `updated` automatically, so a backdated `updated`
   signals a manual repair. Backdating to make a task look touched for a
