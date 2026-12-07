@@ -4,7 +4,7 @@ Covers the internal machinery: YAML subset parser/emitter, config
 discovery, author resolution, slug generation, next-number computation,
 ID resolution, template fidelity, the CLI skeleton (-h), and the
 commands: init/new/list/show/next-id, set-state/set, and
-validate/links/grep.
+validate/check/links/grep.
 """
 
 # The tasks module is loaded via sys.path below (no installed package).
@@ -12,6 +12,7 @@ validate/links/grep.
 
 import datetime
 import io
+import json
 import os
 import subprocess
 import sys
@@ -461,6 +462,35 @@ class TestResolveId(ProjectFixture):
         with self.assertRaises(tasks.TasksError):
             tasks.resolve_id(self.tasks_dir, "099")
 
+    def test_letter_suffix_resolves_by_number(self):
+        # 001a/001z are the same task: the suffix is tolerated, the
+        # 3-digit number does the resolving.
+        for arg in ("001a", "001z"):
+            with self.subTest(arg=arg):
+                path = tasks.resolve_id(self.tasks_dir, arg)
+                self.assertEqual(path.name, "001_alpha.md")
+
+    def test_letter_suffix_without_number_names_three_digits(self):
+        with self.assertRaises(tasks.TasksError) as ctx:
+            tasks.resolve_id(self.tasks_dir, "082a")
+        self.assertIn("no task file with number 082", str(ctx.exception))
+
+    def test_letter_suffix_ambiguous_lists_matches(self):
+        (self.tasks_dir / "001_also.md").write_text("a2", encoding="utf-8")
+        with self.assertRaises(tasks.TasksError) as ctx:
+            tasks.resolve_id(self.tasks_dir, "001a")
+        message = str(ctx.exception)
+        self.assertIn("ambiguous task number 001", message)
+        for name in ("001_alpha.md", "001_also.md"):
+            self.assertIn(name, message)
+
+    def test_uppercase_suffix_does_not_resolve(self):
+        # Only lowercase suffixes are tolerated; 001A falls through to
+        # the filename-prefix branch, where nothing matches.
+        with self.assertRaises(tasks.TasksError) as ctx:
+            tasks.resolve_id(self.tasks_dir, "001A")
+        self.assertIn("no task file matching", str(ctx.exception))
+
     def test_unknown_prefix(self):
         with self.assertRaises(tasks.TasksError):
             tasks.resolve_id(self.tasks_dir, "zzz")
@@ -484,6 +514,45 @@ class TestResolveId(ProjectFixture):
         self.assertEqual(
             tasks.resolve_id(self.tasks_dir, "001").name, "001_alpha.md"
         )
+
+
+class TestLetterSuffixIds(ProjectFixture):
+    """Letter-suffix ids (``082a``) resolve by the 3-digit number across
+    subcommands, not just inside resolve_id."""
+
+    def setUp(self):
+        super().setUp()
+        self.tasks_dir = self.project / "tasks"
+        self.tasks_dir.mkdir()
+        self.task = self.tasks_dir / "082_alpha.md"
+        self.task.write_text(
+            tasks.render_task(_valid_fields(), "## Notes\n"),
+            encoding="utf-8",
+        )
+
+    def test_show_accepts_suffix(self):
+        code, out, err = self.run_cli("show", "082a")
+        self.assertEqual(code, 0, err)
+        self.assertIn("title: T", out)
+
+    def test_set_state_accepts_suffix(self):
+        code, out, err = self.run_cli("set-state", "082a", "in-progress")
+        self.assertEqual(code, 0, err)
+        self.assertTrue(out.strip().endswith("082_alpha.md"))
+        fields, _ = tasks.read_task(self.task)
+        self.assertEqual(fields["state"], "in-progress")
+
+    def test_check_accepts_suffix(self):
+        for arg in ("082a", "082"):
+            with self.subTest(arg=arg):
+                code, out, err = self.run_cli("check", arg)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(out, "")
+
+    def test_suffix_without_number_via_cli(self):
+        code, _, err = self.run_cli("show", "083a")
+        self.assertEqual(code, 1)
+        self.assertIn("no task file with number 083", err)
 
 
 class TestCliSkeleton(ProjectFixture):
@@ -521,6 +590,62 @@ class TestCliSkeleton(ProjectFixture):
         _, out, err = self.run_cli("show", "001_x.md")
         self.assertEqual(out, "")
         self.assertTrue(err.startswith("tasks.py: error:"))
+
+
+class TestGlobalFlagPlacement(ProjectFixture):
+    """Global --dir/--config work on either side of the subcommand.
+
+    Regression: subparser defaults used to clobber a flag value given
+    before the subcommand, so ``tasks.py --dir X list`` silently listed
+    the default corpus while ``tasks.py list --dir X`` listed X.
+    """
+
+    def setUp(self):
+        super().setUp()
+        # Default corpus at <project>/tasks with one task.
+        self.run_cli("init", "--author", "Ada")
+        self.run_cli("new", "task", "Default Task")
+        # A second, separate corpus at <project>/alt with its own task.
+        # The flag goes after the subcommand so setup also works on the
+        # pre-fix parser.
+        (self.project / "alt").mkdir()
+        code, _, err = self.run_cli(
+            "new", "task", "Alt Task", "--dir", "alt", "--author", "Ada"
+        )
+        self.assertEqual((code, err), (0, ""))
+        # A config file (outside the discovery walk) that also targets
+        # the alt corpus.
+        self.alt_config = self.project / "alt" / "tasks.yaml"
+        self.alt_config.write_text("artifacts_dir: .\n", encoding="utf-8")
+
+    def _list(self, *argv):
+        code, out, err = self.run_cli(*argv)
+        self.assertEqual((code, err), (0, ""))
+        return out
+
+    def test_dir_flag_before_and_after_subcommand_agree(self):
+        before = self._list("--dir", "alt", "list")
+        after = self._list("list", "--dir", "alt")
+        self.assertEqual(before, after)
+        self.assertIn("Alt Task", before)
+        self.assertNotIn("Default Task", before)
+
+    def test_config_flag_before_and_after_subcommand_agree(self):
+        before = self._list("--config", self.alt_config, "list")
+        after = self._list("list", "--config", self.alt_config)
+        self.assertEqual(before, after)
+        self.assertIn("Alt Task", before)
+        self.assertNotIn("Default Task", before)
+
+    def test_flag_after_subcommand_wins(self):
+        out = self._list("--dir", "alt", "list", "--dir", "tasks")
+        self.assertIn("Default Task", out)
+        self.assertNotIn("Alt Task", out)
+
+    def test_no_flags_uses_default_discovery(self):
+        out = self._list("list")
+        self.assertIn("Default Task", out)
+        self.assertNotIn("Alt Task", out)
 
 
 class TestInit(ProjectFixture):
@@ -1272,6 +1397,134 @@ class TestSetState(ProjectFixture):
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
 
 
+class TestClose(ProjectFixture):
+    """Closure ergonomics: set-state close hints and the `close`
+    subcommand."""
+
+    def setUp(self):
+        super().setUp()
+        self.run_cli("init", "--author", "Ada")
+        self.run_cli("new", "task", "Parent")
+        self.run_cli("new", "subtask", "First", "--parent", "001")
+        self.run_cli("new", "subtask", "Second", "--parent", "001")
+        self.tasks_dir = self.project / "tasks"
+        self.parent = self.tasks_dir / "001_parent.md"
+        self.first = self.tasks_dir / "002_first.md"
+        self.second = self.tasks_dir / "003_second.md"
+        self.hint = (
+            "note: parent 001_parent.md is now fully closed \u2014 "
+            "close it with: tasks.py set-state 001_parent.md complete"
+        )
+
+    def _state(self, path):
+        fields, _ = tasks.read_task(path)
+        return fields["state"]
+
+    def _close_both(self):
+        self.run_cli("close", "002")
+        self.run_cli("close", "003")
+
+    def test_hint_fires_when_last_live_subtask_closes(self):
+        code, out, err = self.run_cli("set-state", "002", "complete")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, f"{self.first}\n")
+        code, out, err = self.run_cli("set-state", "003", "complete")
+        self.assertEqual(code, 0)
+        self.assertEqual(out, f"{self.second}\n")
+        self.assertEqual(err, self.hint + "\n")
+
+    def test_hint_not_when_siblings_remain_live(self):
+        _, _, err = self.run_cli("set-state", "002", "complete")
+        self.assertEqual(err, "")
+        self.assertEqual(self._state(self.parent), "open")
+
+    def test_hint_only_on_the_transition(self):
+        self._close_both()
+        code, _, err = self.run_cli("set-state", "002", "complete")
+        self.assertEqual((code, err), (0, ""))
+
+    def test_hint_not_when_parent_already_terminal(self):
+        self._close_both()
+        self.run_cli("close", "001")
+        code, _, err = self.run_cli(
+            "set-state", "002", "invalid", "--reason", "dup"
+        )
+        self.assertEqual((code, err), (0, ""))
+
+    def test_hint_not_when_no_parent(self):
+        self.run_cli("new", "task", "Solo")
+        code, out, err = self.run_cli("set-state", "004", "complete")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, f"{self.tasks_dir / '004_solo.md'}\n")
+
+    def test_close_leaf_sets_complete_and_ticks_checklist(self):
+        code, out, err = self.run_cli("close", "002")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, f"{self.first}\n")
+        self.assertEqual(self._state(self.first), "complete")
+        _, body = tasks.read_task(self.parent)
+        self.assertIn("- [x] 002_first.md", body)
+
+    def test_close_leaf_hints_when_parent_becomes_all_terminal(self):
+        self.run_cli("close", "002")
+        code, out, err = self.run_cli("close", "003")
+        self.assertEqual(code, 0)
+        self.assertEqual(out, f"{self.second}\n")
+        self.assertEqual(err, self.hint + "\n")
+
+    def test_close_refuses_parent_with_live_subtasks(self):
+        before = self.parent.read_bytes()
+        code, out, err = self.run_cli("close", "001")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("tasks.py: error:", err)
+        self.assertIn("002_first.md", err)
+        self.assertIn("003_second.md", err)
+        self.assertEqual(self.parent.read_bytes(), before)
+
+    def test_close_parent_after_subtasks_closed(self):
+        self._close_both()
+        code, out, err = self.run_cli("close", "001")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, f"{self.parent}\n")
+        self.assertEqual(self._state(self.parent), "complete")
+        self.assertEqual(self.run_cli("validate"), (0, "", ""))
+
+    def test_close_invalid_with_reason_records_reason(self):
+        code, _, err = self.run_cli(
+            "close", "002", "--state", "invalid", "--reason", "dup"
+        )
+        self.assertEqual((code, err), (0, ""))
+        fields, _ = tasks.read_task(self.first)
+        self.assertEqual(fields["state"], "invalid")
+        self.assertEqual(fields["reason"], "dup")
+
+    def test_close_invalid_without_reason_warns(self):
+        code, _, err = self.run_cli("close", "002", "--state", "invalid")
+        self.assertEqual(code, 0)
+        self.assertIn("tasks.py: warning:", err)
+        self.assertIn("reason", err)
+        self.assertEqual(self._state(self.first), "invalid")
+
+    def test_close_reason_with_non_invalid_state_recorded(self):
+        code, _, err = self.run_cli("close", "002", "--reason", "done")
+        self.assertEqual((code, err), (0, ""))
+        fields, _ = tasks.read_task(self.first)
+        self.assertEqual(fields["state"], "complete")
+        self.assertEqual(fields["reason"], "done")
+
+    def test_close_rejects_non_terminal_state(self):
+        code, _, err = self.run_cli("close", "002", "--state", "open")
+        self.assertEqual(code, 1)
+        self.assertIn("invalid choice", err)
+        self.assertEqual(self._state(self.first), "open")
+
+    def test_close_then_check_parent_closed_is_clean(self):
+        self._close_both()
+        self.run_cli("close", "001")
+        code, out, err = self.run_cli("check", "001", "--closed")
+        self.assertEqual((code, out, err), (0, "", ""))
+
+
 class TestSet(ProjectFixture):
     def setUp(self):
         super().setUp()
@@ -1810,6 +2063,595 @@ class TestValidate(ProjectFixture):
         self.assertIn("error:", out)
 
 
+class TestClosureRules(ProjectFixture):
+    """Parent-closure consistency rules in validate."""
+
+    def setUp(self):
+        super().setUp()
+        self.tasks_dir = self.project / "tasks"
+        self.tasks_dir.mkdir()
+
+    def _write(self, name, fields, body=""):
+        path = self.tasks_dir / name
+        path.write_text(tasks.render_task(fields, body), encoding="utf-8")
+        return path
+
+    def _write_family(self, parent_state, sub_states, parent, first=2):
+        """Write a parent plus one subtask per state, checklist in sync."""
+        lines = ["## Subtasks"]
+        for index, state in enumerate(sub_states, start=first):
+            name = f"{index:03d}_s{index}.md"
+            box = "x" if state in tasks.TERMINAL_STATES else " "
+            lines.append(f"- [{box}] {name} — T")
+            fields = _valid_fields(type="subtask", state=state, parent=parent)
+            if state == "invalid":
+                fields["reason"] = "wrong premise"
+            self._write(name, fields)
+        body = "\n".join(lines) + "\n\n## Links\n"
+        parent_fields = _valid_fields(state=parent_state)
+        if parent_state == "invalid":
+            parent_fields["reason"] = "superseded"
+        self._write(parent, parent_fields, body)
+
+    def _validate(self, *argv):
+        return self.run_cli("validate", *argv)
+
+    def test_open_parent_with_all_subtasks_complete_errors(self):
+        self._write_family("open", ["complete", "complete"], "001_p.md")
+        code, out, err = self._validate()
+        self.assertEqual((code, err), (2, ""))
+        self.assertIn(
+            "error: 001_p.md: all subtasks are terminal "
+            "but the task is still open",
+            out,
+        )
+
+    def test_draft_parent_with_complete_invalid_mix_errors(self):
+        self._write_family("draft", ["complete", "invalid"], "001_p.md")
+        code, out, _ = self._validate()
+        self.assertEqual(code, 2)
+        self.assertIn(
+            "001_p.md: all subtasks are terminal but the task is still "
+            "draft",
+            out,
+        )
+
+    def test_complete_parent_with_live_subtask_errors(self):
+        self._write_family("complete", ["complete", "in-progress"], "001_p.md")
+        code, out, _ = self._validate()
+        self.assertEqual(code, 2)
+        self.assertIn(
+            "001_p.md: task is complete but has live subtasks: 003_s3.md",
+            out,
+        )
+
+    def test_live_subtask_silences_parent_not_closed(self):
+        self._write_family("open", ["complete", "open"], "001_p.md")
+        self.assertEqual(self._validate(), (0, "", ""))
+
+    def test_invalid_parent_with_live_subtask_is_silent(self):
+        self._write_family("invalid", ["open"], "001_p.md")
+        self.assertEqual(self._validate(), (0, "", ""))
+
+    def test_parent_with_zero_subtasks_is_silent(self):
+        self._write("001_p.md", _valid_fields(state="open"), body="## Links\n")
+        self.assertEqual(self._validate(), (0, "", ""))
+
+    def test_both_rules_reported_corpus_wide_and_by_id(self):
+        self._write_family("open", ["complete"], "001_p.md")
+        self._write_family("complete", ["open"], "010_p2.md", first=11)
+        code, out, _ = self._validate()
+        self.assertEqual(code, 2)
+        self.assertIn("001_p.md: all subtasks are terminal", out)
+        self.assertIn("010_p2.md: task is complete but has live subtasks", out)
+        code, out, _ = self._validate("001")
+        self.assertEqual(code, 2)
+        self.assertIn("all subtasks are terminal", out)
+        self.assertNotIn("010_p2.md", out)
+        code, out, _ = self._validate("010")
+        self.assertEqual(code, 2)
+        self.assertIn("has live subtasks", out)
+        self.assertNotIn("001_p.md", out)
+
+    def test_closure_issues_is_pure_and_returns_triples(self):
+        self._write_family("open", ["complete"], "001_p.md")
+        parent = self.tasks_dir / "001_p.md"
+        before = parent.read_bytes()
+        fields, _ = tasks.read_task(parent)
+        issues = tasks._closure_issues("001_p.md", fields, self.tasks_dir)
+        self.assertEqual(parent.read_bytes(), before)
+        self.assertEqual(len(issues), 1)
+        level, rule, message = issues[0]
+        self.assertEqual(level, "error")
+        self.assertEqual(rule, "parent-not-closed")
+        self.assertIn("001_p.md", message)
+
+    def test_closure_issues_live_subtask_rule_id(self):
+        self._write_family("complete", ["open"], "001_p.md")
+        fields, _ = tasks.read_task(self.tasks_dir / "001_p.md")
+        issues = tasks._closure_issues("001_p.md", fields, self.tasks_dir)
+        self.assertEqual(
+            [(level, rule) for level, rule, _ in issues],
+            [("error", "parent-complete-live-subtask")],
+        )
+
+    def test_closure_issues_ignores_non_parents(self):
+        self._write_family("open", ["complete"], "001_p.md")
+        fields, _ = tasks.read_task(self.tasks_dir / "002_s2.md")
+        self.assertEqual(
+            tasks._closure_issues("002_s2.md", fields, self.tasks_dir),
+            [],
+        )
+
+
+class TestCheck(ProjectFixture):
+    """`check <id> [--closed]`: the read-only chain gate."""
+
+    def setUp(self):
+        super().setUp()
+        self.tasks_dir = self.project / "tasks"
+        self.tasks_dir.mkdir()
+
+    def _write(self, name, fields, body=""):
+        path = self.tasks_dir / name
+        path.write_text(tasks.render_task(fields, body), encoding="utf-8")
+        return path
+
+    def _family(self, parent_state="open", sub_states=("open",)):
+        """Parent 001 plus one subtask per state; checklist in sync."""
+        lines = ["## Subtasks"]
+        for index, state in enumerate(sub_states, start=2):
+            name = f"{index:03d}_s{index}.md"
+            box = "x" if state in tasks.TERMINAL_STATES else " "
+            lines.append(f"- [{box}] {name} — T")
+            fields = _valid_fields(
+                type="subtask", state=state, parent="001_p.md"
+            )
+            if state == "invalid":
+                fields["reason"] = "wrong premise"
+            self._write(name, fields)
+        body = "\n".join(lines) + "\n\n## Links\n"
+        fields = _valid_fields(state=parent_state)
+        if parent_state == "invalid":
+            fields["reason"] = "superseded"
+        self._write("001_p.md", fields, body)
+
+    def _edit_body(self, name, old, new):
+        """Hand-edit a task body (introducing drift the CLI won't)."""
+        path = self.tasks_dir / name
+        fields, body = tasks.read_task(path)
+        self._write(name, fields, body.replace(old, new))
+
+    def _snapshot(self):
+        return {
+            p.name: p.read_bytes()
+            for p in sorted(self.tasks_dir.rglob("*"))
+            if p.is_file()
+        }
+
+    def _check(self, *argv):
+        return self.run_cli("check", *argv)
+
+    def test_clean_chain_is_silent(self):
+        self._family("open", ["open", "complete"])
+        self.assertEqual(self._check("001"), (0, "", ""))
+        self.assertEqual(self._check("002"), (0, "", ""))
+
+    def test_drift_in_ancestor_names_file_and_sync_fix(self):
+        self._family("open", ["open"])
+        self._edit_body("001_p.md", "- [ ] 002_s2.md", "- [x] 002_s2.md")
+        code, out, err = self._check("002")
+        self.assertEqual((code, err), (2, ""))
+        self.assertIn(
+            "error: 001_p.md: '## Subtasks' checklist is stale "
+            "(wrong tick: 002_s2.md)",
+            out,
+        )
+        self.assertIn("fix: tasks.py sync-subtasks 001_p.md", out)
+
+    def test_parent_not_closed_on_ancestor_has_set_state_fix(self):
+        self._family("open", ["complete", "invalid"])
+        code, out, _ = self._check("002")
+        self.assertEqual(code, 2)
+        self.assertIn(
+            "error: 001_p.md: all subtasks are terminal but the task "
+            "is still open — fix: tasks.py set-state 001_p.md complete",
+            out,
+        )
+
+    def test_complete_parent_with_live_subtask_has_reopen_fix(self):
+        self._family("complete", ["complete", "open"])
+        code, out, _ = self._check("001")
+        self.assertEqual(code, 2)
+        self.assertIn(
+            "error: 001_p.md: task is complete but has live subtasks: "
+            "003_s3.md — fix: tasks.py set-state 001_p.md in-progress",
+            out,
+        )
+
+    def test_closed_flag_rejects_open_target(self):
+        self._family("open", ["open"])
+        code, out, _ = self._check("001", "--closed")
+        self.assertEqual(code, 2)
+        self.assertIn("001_p.md: state 'open' is not terminal", out)
+        self.assertIn("fix: tasks.py set-state 001_p.md complete", out)
+
+    def test_closed_flag_accepts_terminal_targets(self):
+        self._family("complete", ["complete"])
+        self.assertEqual(self._check("001", "--closed"), (0, "", ""))
+        self._family("invalid", ["invalid"])
+        self.assertEqual(self._check("001", "--closed"), (0, "", ""))
+
+    def test_unresolvable_id_is_usage_error(self):
+        self._family()
+        for argv in (("099",), ("099", "--closed")):
+            with self.subTest(argv=argv):
+                code, out, err = self._check(*argv)
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn("tasks.py: error:", err)
+
+    def test_missing_artifacts_dir_suggests_init(self):
+        self.tasks_dir.rmdir()
+        code, out, err = self._check("001")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("init", err)
+
+    def test_chain_from_subtask_walks_up_and_includes_siblings(self):
+        self._family("open", ["complete", "open"])
+        chain, issues = tasks._chain_files(
+            self.tasks_dir, self.tasks_dir / "002_s2.md"
+        )
+        self.assertEqual(issues, [])
+        self.assertEqual(
+            [p.name for p in chain],
+            ["001_p.md", "002_s2.md", "003_s3.md"],
+        )
+        self.assertEqual(self._check("002"), (0, "", ""))
+
+    def test_parent_cycle_is_chain_broken(self):
+        self._write("001_a.md", _valid_fields(parent="002_b.md"))
+        self._write("002_b.md", _valid_fields(parent="001_a.md"))
+        code, out, _ = self._check("001")
+        self.assertEqual(code, 2)
+        self.assertIn("parent link cycle at 001_a.md", out)
+
+    def test_missing_parent_is_chain_broken(self):
+        self._write(
+            "002_s.md",
+            _valid_fields(type="subtask", parent="009_gone.md"),
+        )
+        code, out, _ = self._check("002")
+        self.assertEqual(code, 2)
+        self.assertIn("002_s.md: parent file not found: 009_gone.md", out)
+        self.assertNotIn("fix:", out)
+
+    def test_unparseable_parent_is_chain_broken(self):
+        (self.tasks_dir / "001_p.md").write_text(
+            "not frontmatter\n", encoding="utf-8"
+        )
+        self._write(
+            "002_s.md",
+            _valid_fields(type="subtask", parent="001_p.md"),
+        )
+        code, out, _ = self._check("002")
+        self.assertEqual(code, 2)
+        self.assertIn("001_p.md: missing frontmatter", out)
+
+    def test_unparseable_target_is_a_violation_not_a_usage_error(self):
+        (self.tasks_dir / "001_p.md").write_text(
+            "not frontmatter\n", encoding="utf-8"
+        )
+        code, out, _ = self._check("001", "--closed")
+        self.assertEqual(code, 2)
+        self.assertIn("001_p.md: missing frontmatter", out)
+
+    def test_check_is_read_only(self):
+        self._family("open", ["complete"])
+        self._edit_body("001_p.md", "- [x] 002_s2.md", "- [ ] 002_s2.md")
+        before = self._snapshot()
+        code, out, _ = self._check("002")
+        self.assertEqual(code, 2)
+        self.assertIn("checklist is stale", out)
+        self.assertIn("all subtasks are terminal", out)
+        self.assertEqual(self._snapshot(), before)
+
+    def test_violations_sorted_by_filename_then_rule(self):
+        self._family("complete", ["open"])
+        self._edit_body("001_p.md", "- [ ] 002_s2.md", "- [x] 002_s2.md")
+        code, out, _ = self._check("002", "--closed")
+        self.assertEqual(code, 2)
+        self.assertEqual(
+            out.strip().split("\n"),
+            [
+                "error: 001_p.md: task is complete but has live "
+                "subtasks: 002_s2.md — fix: tasks.py set-state 001_p.md "
+                "in-progress",
+                "error: 001_p.md: '## Subtasks' checklist is stale "
+                "(wrong tick: 002_s2.md); run `sync-subtasks` to rewrite "
+                "it — fix: tasks.py sync-subtasks 001_p.md",
+                "error: 002_s2.md: state 'open' is not terminal; "
+                "--closed requires one of: complete, invalid — fix: "
+                "tasks.py set-state 002_s2.md complete",
+            ],
+        )
+
+    def test_help_documents_exit_codes(self):
+        code, out, _ = self.run_cli("check", "-h")
+        self.assertEqual(code, 0)
+        self.assertIn("exit codes", out)
+        self.assertIn("violations", out)
+
+
+class TestJsonOutput(ProjectFixture):
+    """`--json` on validate/check: stable machine-readable violations.
+
+    The golden tests also pin the text formats byte-for-byte: the JSON
+    refactor must not drift the prose output.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.tasks_dir = self.project / "tasks"
+        self.tasks_dir.mkdir()
+
+    def _write(self, name, fields, body=""):
+        path = self.tasks_dir / name
+        path.write_text(tasks.render_task(fields, body), encoding="utf-8")
+        return path
+
+    def _family(self, parent_state="open", sub_states=("open",)):
+        """Parent 001 plus one subtask per state; checklist in sync."""
+        lines = ["## Subtasks"]
+        for index, state in enumerate(sub_states, start=2):
+            name = f"{index:03d}_s{index}.md"
+            box = "x" if state in tasks.TERMINAL_STATES else " "
+            lines.append(f"- [{box}] {name} — T")
+            fields = _valid_fields(
+                type="subtask", state=state, parent="001_p.md"
+            )
+            if state == "invalid":
+                fields["reason"] = "wrong premise"
+            self._write(name, fields)
+        body = "\n".join(lines) + "\n\n## Links\n"
+        fields = _valid_fields(state=parent_state)
+        if parent_state == "invalid":
+            fields["reason"] = "superseded"
+        self._write("001_p.md", fields, body)
+
+    def _edit_body(self, name, old, new):
+        """Hand-edit a task body (introducing drift the CLI won't)."""
+        path = self.tasks_dir / name
+        fields, body = tasks.read_task(path)
+        self._write(name, fields, body.replace(old, new))
+
+    def _dirty_corpus(self):
+        """Fixed corpus hitting every validate rule plus one warning."""
+        self._write(
+            "001_p.md",
+            _valid_fields(state="open"),
+            body=(
+                "## Subtasks\n"
+                "- [x] 002_s2.md — T\n"
+                "- [ ] 003_s3.md — T\n"
+                "\n## Links\n"
+            ),
+        )
+        for name in ("002_s2.md", "003_s3.md"):
+            self._write(
+                name,
+                _valid_fields(
+                    type="subtask", state="complete", parent="001_p.md"
+                ),
+            )
+        self._write(
+            "010_p2.md",
+            _valid_fields(state="complete"),
+            body="## Subtasks\n- [ ] 011_s11.md — T\n\n## Links\n",
+        )
+        self._write(
+            "011_s11.md",
+            _valid_fields(type="subtask", state="open", parent="010_p2.md"),
+        )
+        fields = _valid_fields()
+        del fields["author"]
+        self._write("020_x.md", fields)
+        self._write("030_v.md", _valid_fields(state="invalid"))
+        (self.tasks_dir / "notes.txt").write_text("x", encoding="utf-8")
+
+    def _assert_modes_agree(self, subcommand, *argv):
+        """Text and --json modes agree on violation count and exit code.
+
+        Returns ``(exit code, records)`` for further assertions.
+        """
+        code_text, out_text, _ = self.run_cli(subcommand, *argv)
+        code_json, out_json, _ = self.run_cli(subcommand, *argv, "--json")
+        self.assertEqual(code_text, code_json)
+        records = json.loads(out_json)
+        lines = [line for line in out_text.splitlines() if line]
+        self.assertEqual(len(lines), len(records))
+        return code_text, records
+
+    def test_validate_json_records_have_exactly_five_keys(self):
+        self._dirty_corpus()
+        code, out, _ = self.run_cli("validate", "--json")
+        self.assertEqual(code, 2)
+        records = json.loads(out)
+        self.assertEqual(len(records), 6)
+        for record in records:
+            self.assertEqual(
+                set(record),
+                {"level", "file", "rule", "message", "fix"},
+            )
+            self.assertFalse(
+                record["message"].startswith(f"{record['file']}: ")
+            )
+            self.assertIsNone(record["fix"])
+
+    def test_clean_corpus_json_is_empty_array(self):
+        self._family("open", ["open"])
+        code, out, err = self.run_cli("validate", "--json")
+        self.assertEqual((code, out, err), (0, "[]\n", ""))
+        code, out, err = self.run_cli("check", "001", "--json")
+        self.assertEqual((code, out, err), (0, "[]\n", ""))
+
+    def test_json_flag_before_and_after_id(self):
+        self._write("001_a.md", _valid_fields(state="invalid"))
+        for argv in (("--json",), ("001", "--json"), ("--json", "001")):
+            with self.subTest(argv=argv):
+                code, out, _ = self.run_cli("validate", *argv)
+                self.assertEqual(code, 0)
+                self.assertEqual(len(json.loads(out)), 1)
+
+    def test_warnings_appear_in_json(self):
+        # Warning records keep rule 'schema'; level carries severity.
+        self._write("001_a.md", _valid_fields(state="invalid"))
+        code, out, _ = self.run_cli("validate", "--json")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            json.loads(out),
+            [
+                {
+                    "level": "warning",
+                    "file": "001_a.md",
+                    "rule": "schema",
+                    "message": tasks.WARNING_INVALID_NO_REASON,
+                    "fix": None,
+                }
+            ],
+        )
+
+    def test_validate_text_and_json_agree_on_every_rule(self):
+        self._dirty_corpus()
+        code, records = self._assert_modes_agree("validate")
+        self.assertEqual(code, 2)
+        self.assertEqual(
+            sorted(record["rule"] for record in records),
+            [
+                "parent-complete-live-subtask",
+                "parent-not-closed",
+                "schema",
+                "schema",
+                "subtasks-drift",
+                "unexpected-file",
+            ],
+        )
+        self.assertEqual(
+            sorted(record["level"] for record in records),
+            ["error"] * 5 + ["warning"],
+        )
+
+    def test_check_agrees_on_subtasks_drift(self):
+        self._family("open", ["open"])
+        self._edit_body("001_p.md", "- [ ] 002_s2.md", "- [x] 002_s2.md")
+        code, records = self._assert_modes_agree("check", "002")
+        self.assertEqual(code, 2)
+        self.assertEqual(
+            [(r["file"], r["rule"], r["fix"]) for r in records],
+            [
+                (
+                    "001_p.md",
+                    "subtasks-drift",
+                    "tasks.py sync-subtasks 001_p.md",
+                )
+            ],
+        )
+        self.assertTrue(records[0]["message"].startswith("'## Subtasks'"))
+
+    def test_check_agrees_on_parent_not_closed(self):
+        self._family("open", ["complete"])
+        code, records = self._assert_modes_agree("check", "002")
+        self.assertEqual(code, 2)
+        self.assertEqual(
+            [(r["rule"], r["fix"]) for r in records],
+            [("parent-not-closed", "tasks.py set-state 001_p.md complete")],
+        )
+
+    def test_check_agrees_on_parent_complete_live_subtask(self):
+        self._family("complete", ["open"])
+        code, records = self._assert_modes_agree("check", "002")
+        self.assertEqual(code, 2)
+        self.assertEqual(
+            [(r["rule"], r["fix"]) for r in records],
+            [
+                (
+                    "parent-complete-live-subtask",
+                    "tasks.py set-state 001_p.md in-progress",
+                )
+            ],
+        )
+
+    def test_check_agrees_on_target_not_terminal(self):
+        self._family("open", ["open"])
+        code, records = self._assert_modes_agree("check", "001", "--closed")
+        self.assertEqual(code, 2)
+        self.assertEqual(
+            [(r["file"], r["rule"], r["fix"]) for r in records],
+            [
+                (
+                    "001_p.md",
+                    "target-not-terminal",
+                    "tasks.py set-state 001_p.md complete",
+                )
+            ],
+        )
+
+    def test_check_agrees_on_chain_broken(self):
+        self._write(
+            "002_s.md",
+            _valid_fields(type="subtask", parent="009_gone.md"),
+        )
+        code, records = self._assert_modes_agree("check", "002")
+        self.assertEqual(code, 2)
+        self.assertEqual(
+            [(r["rule"], r["file"], r["fix"]) for r in records],
+            [("chain-broken", "002_s.md", None)],
+        )
+
+    def test_validate_text_output_golden(self):
+        self._dirty_corpus()
+        code, out, err = self.run_cli("validate")
+        self.assertEqual((code, err), (2, ""))
+        self.assertEqual(
+            out,
+            "error: 001_p.md: '## Subtasks' checklist is stale "
+            "(wrong tick: 003_s3.md); run `sync-subtasks` to rewrite "
+            "it\n"
+            "error: 001_p.md: all subtasks are terminal but the task "
+            "is still open\n"
+            "error: 010_p2.md: task is complete but has live subtasks: "
+            "011_s11.md\n"
+            "error: 020_x.md: missing required field 'author'\n"
+            "warning: 030_v.md: state is 'invalid' but no reason "
+            "given\n"
+            "error: notes.txt: filename does not match NNN_slug.md\n",
+        )
+
+    def test_check_text_output_golden(self):
+        self._family("complete", ["complete", "open"])
+        self._edit_body("001_p.md", "- [x] 002_s2.md", "- [ ] 002_s2.md")
+        code, out, err = self.run_cli("check", "003", "--closed")
+        self.assertEqual((code, err), (2, ""))
+        self.assertEqual(
+            out,
+            "error: 001_p.md: task is complete but has live subtasks: "
+            "003_s3.md — fix: tasks.py set-state 001_p.md in-progress\n"
+            "error: 001_p.md: '## Subtasks' checklist is stale "
+            "(wrong tick: 002_s2.md); run `sync-subtasks` to rewrite "
+            "it — fix: tasks.py sync-subtasks 001_p.md\n"
+            "error: 003_s3.md: state 'open' is not terminal; "
+            "--closed requires one of: complete, invalid — fix: "
+            "tasks.py set-state 003_s3.md complete\n",
+        )
+
+    def test_help_marks_json_schema_stable(self):
+        for subcommand in ("validate", "check"):
+            with self.subTest(subcommand=subcommand):
+                code, out, _ = self.run_cli(subcommand, "-h")
+                self.assertEqual(code, 0)
+                self.assertIn("--json", out)
+                self.assertIn("stable", out)
+
+
 class TestSubtasksChecklist(ProjectFixture):
     """The parent's `## Subtasks` list is generated by the CLI."""
 
@@ -1867,12 +2709,12 @@ class TestSubtasksChecklist(ProjectFixture):
         self.run_cli("set-state", "003", "open")
         self.assertIn("- [ ] 003_child.md — Child", self._body())
 
-    def test_invalid_subtask_stays_unticked(self):
+    def test_invalid_subtask_ticks_the_box(self):
         self.run_cli("new", "subtask", "Child", "--parent", "001")
         self.run_cli(
             "set-state", "003", "invalid", "--reason", "wrong premise"
         )
-        self.assertIn("- [ ] 003_child.md — Child", self._body())
+        self.assertIn("- [x] 003_child.md — Child", self._body())
 
     def test_retitling_subtask_updates_the_parent_line(self):
         self.run_cli("new", "subtask", "Child", "--parent", "001")
@@ -1951,6 +2793,101 @@ class TestSubtasksChecklist(ProjectFixture):
         )
         self.run_cli("sync-subtasks", "001")
         self.assertNotIn("## Subtasks", self._body())
+
+
+class TestTerminalStateTicks(ProjectFixture):
+    """Checklist rows tick on terminal states: complete and invalid."""
+
+    def setUp(self):
+        super().setUp()
+        self.run_cli("init", "--author", "Ada")
+        self.run_cli("new", "task", "Alpha")
+        self.run_cli("new", "subtask", "Child", "--parent", "001")
+        self.parent = self.project / "tasks" / "001_alpha.md"
+
+    def _body(self):
+        return tasks.read_task(self.parent)[1]
+
+    def _set_invalid(self):
+        self.run_cli(
+            "set-state", "002", "invalid", "--reason", "wrong premise"
+        )
+
+    def _untick_row(self):
+        fields, body = tasks.read_task(self.parent)
+        self.parent.write_text(
+            tasks.render_task(
+                fields,
+                body.replace("- [x] 002_child.md", "- [ ] 002_child.md"),
+            ),
+            encoding="utf-8",
+        )
+
+    def test_live_states_stay_unticked(self):
+        for state in ("draft", "open", "in-progress"):
+            with self.subTest(state=state):
+                self.run_cli("set-state", "002", state)
+                self.assertIn("- [ ] 002_child.md — Child", self._body())
+
+    def test_terminal_states_are_ticked(self):
+        for state in tasks.TERMINAL_STATES:
+            with self.subTest(state=state):
+                self.run_cli("set-state", "002", state)
+                self.assertIn("- [x] 002_child.md — Child", self._body())
+                self.run_cli("set-state", "002", "open")
+
+    def test_invalidating_ticks_without_manual_sync(self):
+        code, _, err = self.run_cli(
+            "set-state", "002", "invalid", "--reason", "wrong premise"
+        )
+        self.assertEqual(code, 0)
+        # The only subtask is now terminal, so set-state hints that the
+        # still-open parent can be closed (F4).
+        self.assertIn("is now fully closed", err)
+        self.assertIn("- [x] 002_child.md — Child", self._body())
+        # The subtask is now terminal but the parent is still open, so
+        # validate flags the unclosed parent (F2) until it is closed.
+        code, out, _ = self.run_cli("validate")
+        self.assertEqual(code, 2)
+        self.assertIn("all subtasks are terminal", out)
+        self.run_cli("set-state", "001", "complete")
+        self.assertEqual(self.run_cli("validate")[0], 0)
+
+    def test_unticked_invalid_row_is_drift(self):
+        self._set_invalid()
+        self._untick_row()
+        code, out, _ = self.run_cli("validate")
+        self.assertEqual(code, 2)
+        self.assertIn("wrong tick", out)
+        self.assertIn("002_child.md", out)
+
+    def test_ticked_live_subtask_is_drift(self):
+        fields, body = tasks.read_task(self.parent)
+        self.parent.write_text(
+            tasks.render_task(
+                fields,
+                body.replace("- [ ] 002_child.md", "- [x] 002_child.md"),
+            ),
+            encoding="utf-8",
+        )
+        code, out, _ = self.run_cli("validate")
+        self.assertEqual(code, 2)
+        self.assertIn("wrong tick", out)
+
+    def test_sync_subtasks_ticks_an_unticked_invalid_row(self):
+        self._set_invalid()
+        self._untick_row()
+        self.assertEqual(self.run_cli("validate")[0], 2)
+        code, _, err = self.run_cli("sync-subtasks", "001")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("- [x] 002_child.md — Child", self._body())
+        # The checklist is repaired; what remains is the F2 closure
+        # violation (terminal subtask, open parent), cleared by closing.
+        code, out, _ = self.run_cli("validate")
+        self.assertEqual(code, 2)
+        self.assertIn("all subtasks are terminal", out)
+        self.run_cli("set-state", "001", "complete")
+        self.assertEqual(self.run_cli("validate")[0], 0)
 
 
 class TestLinks(ProjectFixture):
